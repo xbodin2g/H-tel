@@ -1,0 +1,1166 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Compass,
+  FileText,
+  LocateFixed,
+  Map as MapIcon,
+  Minus,
+  Moon,
+  Plus,
+  RotateCcw,
+  ScrollText,
+  Sun,
+  SunMoon,
+  Video,
+  Volume2,
+  VolumeX,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { HotelLogo } from './components/HotelLogo';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
+import { AudioEngine } from './game/audio';
+import { COLOR_OPTS, HOTELS, maxStage, rentUnit, stageName } from './game/constants';
+import { CamMode } from './game/engine3d';
+import { AIProfile, GameEngine, GameSnapshot, PlayerSpec } from './game/gameEngine';
+
+const INTRO_GIF = '/assets/aistudio/Intro_f117eb57.gif';
+const DEFAULT_BOARD_PNG = '/assets/aistudio/plateau_6ef39921.png';
+
+type ScreenPhase = 'menu' | 'intro' | 'playing';
+
+interface HumanDraft {
+  name: string;
+  color: number;
+}
+
+const BILLS = [
+  { val: '50', bg: '#d95b5b' },
+  { val: '100', bg: '#4e9be0' },
+  { val: '500', bg: '#e69f42' },
+  { val: '1000', bg: '#9575cd' },
+  { val: '5000', bg: '#3da398' },
+];
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+
+  const [phase, setPhase] = useState<ScreenPhase>('menu');
+  const [humCount, setHumCount] = useState(1);
+  const [aiCount, setAiCount] = useState(2);
+  const [aiProfile, setAiProfile] = useState<'mixed' | 'aggressive' | 'financial' | 'tactical'>('mixed');
+  const [startMoney, setStartMoney] = useState(12000);
+  const [startCam, setStartCam] = useState<CamMode>('orbit');
+  const [customBoardUrl, setCustomBoardUrl] = useState<string | null>(null);
+  const [menuError, setMenuError] = useState<string | null>(null);
+
+  const [humans, setHumans] = useState<HumanDraft[]>([
+    { name: 'Joueur 1', color: COLOR_OPTS[0].value },
+    { name: 'Joueur 2', color: COLOR_OPTS[1].value },
+    { name: 'Joueur 3', color: COLOR_OPTS[2].value },
+    { name: 'Joueur 4', color: COLOR_OPTS[3].value },
+  ]);
+
+  const [snap, setSnap] = useState<GameSnapshot | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deedsOpen, setDeedsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [camMenuOpen, setCamMenuOpen] = useState(true);
+
+  const introAudioRef = useRef<AudioEngine | null>(null);
+  const introTimerRef = useRef<number | null>(null);
+  const pendingStartRef = useRef<{
+    specs: PlayerSpec[];
+    money: number;
+    cam: CamMode;
+    boardUrl: string;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
+      engineRef.current?.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const updateHumanName = (idx: number, name: string) => {
+    setHumans((prev) => prev.map((h, i) => (i === idx ? { ...h, name } : h)));
+  };
+
+  const updateHumanColor = (idx: number, color: number) => {
+    setHumans((prev) => {
+      const next = prev.map((h) => ({ ...h }));
+      const conflictIdx = next.findIndex((h, i) => i !== idx && h.color === color);
+      if (conflictIdx >= 0) {
+        next[conflictIdx].color = next[idx].color;
+      }
+      next[idx].color = color;
+      return next;
+    });
+  };
+
+  const handleBoardUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      if (typeof ev.target?.result === 'string') {
+        setCustomBoardUrl(ev.target.result);
+      }
+    };
+    reader.readAsDataURL(f);
+  };
+
+  const launchGame = () => {
+    if (introTimerRef.current) {
+      window.clearTimeout(introTimerRef.current);
+      introTimerRef.current = null;
+    }
+    const cfg = pendingStartRef.current;
+    if (!cfg || !canvasRef.current) return;
+    setPhase('playing');
+    engineRef.current?.dispose();
+    const engine = new GameEngine(canvasRef.current, (nextSnap) => {
+      setSnap(nextSnap);
+    });
+    engineRef.current = engine;
+    engine.start(cfg.specs, cfg.money, cfg.cam, cfg.boardUrl);
+  };
+
+  const startWithIntro = () => {
+    if (humCount + aiCount < 2 || humCount + aiCount > 4) {
+      setMenuError('La partie requiert entre 2 et 4 joueurs au total.');
+      return;
+    }
+    setMenuError(null);
+
+    const usedColors: number[] = [];
+    const specs: PlayerSpec[] = [];
+    for (let i = 0; i < humCount; i++) {
+      const draft = humans[i];
+      const name = draft.name.trim() || `Joueur ${i + 1}`;
+      specs.push({ name, color: draft.color, ai: false });
+      usedColors.push(draft.color);
+    }
+
+    const aiNames = ['Victor (IA)', 'Sophia (IA)', 'Arthur (IA)'];
+    const profList: AIProfile[] =
+      aiProfile === 'mixed'
+        ? ['aggressive', 'financial', 'tactical']
+        : [aiProfile, aiProfile, aiProfile];
+    const prefColors = [0x1e88e5, 0xe53935, 0x43a047, 0xfdd835];
+
+    for (let i = 0; i < aiCount; i++) {
+      const col = prefColors.find((c) => !usedColors.includes(c)) ?? prefColors[0];
+      usedColors.push(col);
+      specs.push({
+        name: aiNames[i],
+        color: col,
+        ai: true,
+        prof: profList[i % 3],
+      });
+    }
+
+    pendingStartRef.current = {
+      specs,
+      money: startMoney,
+      cam: startCam,
+      boardUrl: customBoardUrl || DEFAULT_BOARD_PNG,
+    };
+
+    const audio = new AudioEngine();
+    audio.init();
+    audio.sweep();
+    introAudioRef.current = audio;
+
+    setPhase('intro');
+    introTimerRef.current = window.setTimeout(() => {
+      launchGame();
+    }, 6200);
+  };
+
+  const toggleDrawer = (open?: boolean) => {
+    const next = open ?? !drawerOpen;
+    setDrawerOpen(next);
+    engineRef.current?.setDrawerOpen(next);
+  };
+
+  const activePlayer = snap ? snap.players[snap.cur] : null;
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-[#16222b] select-none">
+      {/* Dedicated WebGL Canvas Container */}
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
+      />
+
+      {/* INTRO GIF OVERLAY */}
+      {phase === 'intro' && (
+        <div
+          onClick={launchGame}
+          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-[#04070c]"
+        >
+          <img
+            src={INTRO_GIF}
+            alt="Hôtel Intro"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-contain"
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              launchGame();
+            }}
+            className="fixed right-5 bottom-5 rounded-lg border border-amber-300/40 bg-slate-950/90 px-4 py-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-slate-900"
+          >
+            Passer l&apos;intro
+          </button>
+        </div>
+      )}
+
+      {/* START MENU */}
+      {phase === 'menu' && (
+        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center overflow-y-auto bg-[radial-gradient(ellipse_at_top,rgba(25,75,112,0.55),#0d1821_70%)] p-4">
+          <div className="w-full max-w-[460px] space-y-4">
+            <div className="text-center">
+              <HotelLogo variant="hero" />
+              <p className="mt-1 text-sm text-slate-300">
+                Jeu de société 3D cel-shading · Édition classique MB
+              </p>
+
+              {/* Vintage Banknotes Strip */}
+              <div className="mt-4 flex justify-center gap-2">
+                {BILLS.map((b, i) => (
+                  <div
+                    key={b.val}
+                    style={{
+                      backgroundColor: b.bg,
+                      transform: `rotate(${i % 2 === 0 ? -2.5 : 2}deg)`,
+                    }}
+                    className="font-mono-num flex h-8 w-16 items-center justify-center rounded border-2 border-white/80 text-xs font-bold text-white shadow-md"
+                  >
+                    {b.val}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Players Setup Card */}
+            <div className="rounded-xl border border-slate-700/80 bg-[#0e1b24]/95 p-4 shadow-xl">
+              <div className="mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
+                <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">
+                  Joueurs &amp; Adversaires
+                </h2>
+                <span className="text-xs text-slate-400">2 à 4 joueurs</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <label className="flex flex-col gap-1 text-slate-300">
+                  <span className="text-xs text-slate-400">Humains</span>
+                  <select
+                    value={humCount}
+                    onChange={(e) => setHumCount(Number(e.target.value))}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                  >
+                    {[1, 2, 3, 4].map((n) => (
+                      <option key={n} value={n}>
+                        {n} humain{n > 1 ? 's' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 text-slate-300">
+                  <span className="text-xs text-slate-400">Adversaires IA</span>
+                  <select
+                    value={aiCount}
+                    onChange={(e) => setAiCount(Number(e.target.value))}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                  >
+                    {[0, 1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n} IA
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="mt-3 space-y-2">
+                {Array.from({ length: humCount }).map((_, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={14}
+                      value={humans[idx].name}
+                      onChange={(e) => updateHumanName(idx, e.target.value)}
+                      placeholder={`Joueur ${idx + 1}`}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
+                    />
+                    <select
+                      value={humans[idx].color}
+                      onChange={(e) => updateHumanColor(idx, Number(e.target.value))}
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100"
+                    >
+                      {COLOR_OPTS.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              {aiCount > 0 && (
+                <label className="mt-3 flex items-center justify-between gap-3 border-t border-slate-800 pt-3 text-sm text-slate-300">
+                  <span className="text-xs text-slate-400">Style des IA</span>
+                  <select
+                    value={aiProfile}
+                    onChange={(e) =>
+                      setAiProfile(
+                        e.target.value as 'mixed' | 'aggressive' | 'financial' | 'tactical'
+                      )
+                    }
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100"
+                  >
+                    <option value="mixed">Mixte (Victor, Sophia, Arthur)</option>
+                    <option value="aggressive">Agressif (Victor)</option>
+                    <option value="financial">Financier (Sophia)</option>
+                    <option value="tactical">Tactique (Arthur)</option>
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {/* Rules & Board Setup Card */}
+            <div className="rounded-xl border border-slate-700/80 bg-[#0e1b24]/95 p-4 shadow-xl">
+              <h2 className="mb-3 border-b border-slate-800 pb-2 text-xs font-bold tracking-wider text-amber-300 uppercase">
+                Plateau &amp; Règles
+              </h2>
+
+              <div className="space-y-2.5 text-sm">
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span className="text-xs text-slate-400">Capital initial</span>
+                  <select
+                    value={startMoney}
+                    onChange={(e) => setStartMoney(Number(e.target.value))}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                  >
+                    <option value={12000}>12 000 € (3–4 joueurs)</option>
+                    <option value={25000}>25 000 € (2 joueurs)</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span className="text-xs text-slate-400">Caméra initiale</span>
+                  <select
+                    value={startCam}
+                    onChange={(e) => setStartCam(e.target.value as CamMode)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                  >
+                    <option value="orbit">Orbite (auto-suivi)</option>
+                    <option value="top">Zénithale</option>
+                    <option value="fp">Suivi rapproché</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span className="text-xs text-slate-400">Plateau personnalisé</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleBoardUpload}
+                    className="max-w-[58%] text-xs text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-200 hover:file:bg-slate-700"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {menuError && (
+              <div className="rounded-lg border border-rose-500/50 bg-rose-950/80 px-3 py-2 text-center text-xs font-medium text-rose-200">
+                {menuError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={startWithIntro}
+              className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-6 py-3.5 text-base font-extrabold tracking-wide text-slate-950 shadow-lg transition-transform hover:brightness-105 active:scale-[0.99]"
+            >
+              Commencer la partie
+            </button>
+
+            <PWAInstallButton />
+          </div>
+        </div>
+      )}
+
+      {/* IN-GAME HUD */}
+      {phase === 'playing' && snap && (
+        <>
+          {/* Top Bar */}
+          <header className="pointer-events-auto fixed top-0 right-0 left-0 z-20 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#0a141d]/92 px-3 py-1.5 sm:px-5">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <HotelLogo variant="nav" />
+              {activePlayer && (
+                <span className="truncate text-xs font-medium text-slate-300 sm:text-sm">
+                  Tour {Math.ceil(snap.turn / snap.players.length)} ·{' '}
+                  <strong className="text-white">{activePlayer.name}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <PWAInstallButton compact />
+              <button
+                type="button"
+                onClick={() => engineRef.current?.cycleLightingMode()}
+                title={
+                  snap.lightingMode === 'auto'
+                    ? 'Cycle Jour / Crépuscule / Néon automatique (cliquer pour changer)'
+                    : snap.lightingMode === 'day'
+                      ? 'Jour fixe (cliquer pour Soirée Néon)'
+                      : 'Soirée Néon fixe (cliquer pour Cycle Auto)'
+                }
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800"
+              >
+                {snap.lightingMode === 'auto' ? (
+                  <SunMoon className="h-4 w-4 text-cyan-300" />
+                ) : snap.lightingMode === 'day' ? (
+                  <Sun className="h-4 w-4 text-amber-300" />
+                ) : (
+                  <Moon className="h-4 w-4 text-sky-300" />
+                )}
+                <span className="hidden sm:inline">
+                  {snap.lightingMode === 'auto'
+                    ? 'Cycle Auto'
+                    : snap.lightingMode === 'day'
+                      ? 'Jour'
+                      : 'Néon'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleMute()}
+                title={snap.muted ? 'Activer le son' : 'Couper le son'}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 transition-colors hover:bg-slate-800"
+              >
+                {snap.muted ? <VolumeX className="h-4 w-4 text-rose-300" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDeedsOpen(true)}
+                title="Titres de propriété"
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800"
+              >
+                <FileText className="h-4 w-4 text-amber-300" />
+                <span className="hidden sm:inline">Titres</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setHelpOpen(true)}
+                title="Règles"
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800"
+              >
+                <BookOpen className="h-4 w-4 text-sky-300" />
+                <span className="hidden sm:inline">Règles</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDebugOpen((v) => !v)}
+                title="Inspecteur 3D (Debug)"
+                className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                  debugOpen
+                    ? 'border-amber-400 bg-amber-400 text-slate-950'
+                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <Wrench className="h-4 w-4" />
+                <span className="hidden sm:inline">Inspecteur 3D</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleDrawer()}
+                title="Journal de partie"
+                className="relative flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800"
+              >
+                <ScrollText className="h-4 w-4 text-emerald-300" />
+                <span className="hidden sm:inline">Journal</span>
+                {snap.unreadLogs > 0 && (
+                  <span className="font-mono-num ml-0.5 rounded bg-rose-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                    {snap.unreadLogs > 9 ? '9+' : snap.unreadLogs}
+                  </span>
+                )}
+              </button>
+            </div>
+          </header>
+
+          {/* Player Ledger Row */}
+          <div className="pointer-events-none fixed top-[54px] right-3 left-3 z-10 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {snap.players.map((p, idx) => {
+              const isTurn = idx === snap.cur;
+              const hex = `#${p.color.toString(16).padStart(6, '0')}`;
+              return (
+                <div
+                  key={p.id}
+                  style={{ opacity: p.bankrupt ? 0.45 : 1 }}
+                  className={`pointer-events-auto rounded-lg border px-2.5 py-1.5 transition-colors ${
+                    isTurn
+                      ? 'border-amber-400 bg-[#0d1d29]/95 shadow-md'
+                      : 'border-slate-700/80 bg-[#0a141d]/90'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                        style={{ backgroundColor: hex }}
+                      />
+                      <span className="truncate text-xs font-bold text-slate-100">
+                        {p.name}
+                        {p.bankrupt ? ' (Faillite)' : ''}
+                      </span>
+                    </div>
+                    <span className="font-mono-num shrink-0 text-xs font-bold text-amber-300">
+                      {p.money.toLocaleString('fr-FR')} €
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                    {p.position < 0 ? 'Parking Départ' : snap.boardLabels[p.position]}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Camera Controls Dock (Right side, compact) */}
+          <div className="pointer-events-auto fixed top-1/2 right-3 z-20 flex -translate-y-1/2 flex-col items-end gap-1.5">
+            {camMenuOpen && (
+              <div className="flex flex-col gap-1 rounded-xl border border-slate-700/80 bg-[#0a141d]/92 p-1.5 shadow-xl">
+                {(
+                  [
+                    { id: 'orbit', label: 'Orbite', icon: Compass },
+                    { id: 'top', label: 'Zénith', icon: MapIcon },
+                    { id: 'fp', label: 'Suivi', icon: Video },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = snap.camMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => engineRef.current?.setCamMode(item.id)}
+                      className={`flex h-9 w-12 flex-col items-center justify-center rounded-lg text-[10px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+                <div className="my-0.5 h-px bg-slate-800" />
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleAutoFollow()}
+                  className={`flex h-9 w-12 flex-col items-center justify-center rounded-lg text-[10px] font-semibold transition-colors ${
+                    snap.autoFollow
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <LocateFixed className="h-3.5 w-3.5" />
+                  <span>Auto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.zoomCam(1)}
+                  className="flex h-8 w-12 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
+                  title="Zoomer"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.zoomCam(-1)}
+                  className="flex h-8 w-12 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
+                  title="Dézoomer"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.homeCam()}
+                  className="flex h-8 w-12 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
+                  title="Recentrer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setCamMenuOpen((v) => !v)}
+              title="Contrôles caméra"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-[#0a141d]/92 text-slate-200 shadow-lg hover:bg-slate-800"
+            >
+              <Video className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 3D Inspector Debug Drawer (Left side) */}
+          {debugOpen && (
+            <aside className="pointer-events-auto fixed top-[112px] left-3 z-20 flex max-h-[calc(100vh-220px)] w-72 flex-col rounded-xl border border-amber-400/70 bg-[#0a141d]/95 p-3 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-amber-300 uppercase">
+                  <Wrench className="h-3.5 w-3.5" />
+                  <span>Inspecteur 3D</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDebugOpen(false)}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.debugApplyAll('full')}
+                  className="col-span-2 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-slate-950 transition-colors hover:bg-emerald-400"
+                >
+                  Tout construire (+ Bases)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.debugApplyAll('annexes')}
+                  className="rounded-lg bg-sky-500 px-2 py-1.5 text-slate-950 transition-colors hover:bg-sky-400"
+                >
+                  Bâtiments seuls
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.debugApplyAll('empty')}
+                  className="rounded-lg bg-rose-600 px-2 py-1.5 text-white transition-colors hover:bg-rose-500"
+                >
+                  Tout raser
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.debugFocusCars()}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-slate-100 transition-colors hover:bg-slate-700"
+                >
+                  Voir Voitures
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.setCamMode('top')}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-slate-100 transition-colors hover:bg-slate-700"
+                >
+                  Vue Zénith
+                </button>
+              </div>
+
+              <div className="mt-2.5 flex-1 space-y-1.5 overflow-y-auto border-t border-slate-800 pt-2 pr-0.5">
+                {HOTELS.map((h) => {
+                  const e = snap.estates[h.id];
+                  const mStage = maxStage(h);
+                  return (
+                    <div
+                      key={h.id}
+                      className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-800 bg-slate-900/85 px-2 py-1.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => engineRef.current?.debugFocusHotel(h.id)}
+                        title={`Centrer sur ${h.name}`}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-slate-100 hover:text-amber-300"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: h.accentHex }}
+                        />
+                        <span className="truncate">{h.name}</span>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            engineRef.current?.debugSetHotelStage(h.id, Math.max(0, e.stage - 1))
+                          }
+                          disabled={e.stage <= 0}
+                          className="flex h-6 w-6 items-center justify-center rounded bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+                        >
+                          -
+                        </button>
+                        <span className="font-mono-num w-8 text-center text-[11px] font-bold text-amber-300">
+                          {e.stage}/{mStage}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            engineRef.current?.debugSetHotelStage(
+                              h.id,
+                              Math.min(mStage, e.stage + 1)
+                            )
+                          }
+                          disabled={e.stage >= mStage}
+                          className="flex h-6 w-6 items-center justify-center rounded bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            engineRef.current?.debugSetHotelStage(h.id, mStage);
+                            engineRef.current?.debugFocusHotel(h.id);
+                          }}
+                          className="rounded bg-amber-400/90 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 hover:bg-amber-300"
+                          title="Construire au max + centrer"
+                        >
+                          Base
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
+
+          {/* Clicked Hotel Inspection Card */}
+          {snap.hotelInfo && (
+            <div className="pointer-events-auto fixed bottom-24 left-3 z-20 w-64 rounded-xl border border-amber-400/70 bg-[#0a141d]/95 p-3 shadow-xl">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <h3 className="font-display text-base font-bold text-amber-200">
+                  {snap.hotelInfo.hotel.name}
+                </h3>
+                <span className="text-xs font-bold text-amber-400">
+                  {'★'.repeat(Math.min(5, snap.hotelInfo.estate.stage))}
+                </span>
+              </div>
+              <div className="mt-2 space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Propriétaire</span>
+                  <span className="font-semibold text-slate-100">{snap.hotelInfo.ownerName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Étape</span>
+                  <span className="font-semibold text-slate-100">
+                    {stageName(snap.hotelInfo.hotel, snap.hotelInfo.estate.stage)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Bornes</span>
+                  <span className="font-mono-num font-semibold text-slate-100">
+                    {snap.hotelInfo.estate.entries.map((c) => c + 1).join(', ') || '—'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Nuitée unitaire</span>
+                  <span className="font-mono-num font-semibold text-amber-300">
+                    {snap.hotelInfo.estate.stage
+                      ? rentUnit(snap.hotelInfo.hotel, snap.hotelInfo.estate.stage)
+                      : 0}{' '}
+                    €
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Action Dock */}
+          {snap.panel && !snap.over && (
+            <div className="pointer-events-auto fixed right-0 bottom-0 left-0 z-20 mx-auto max-w-3xl rounded-t-2xl border-t border-x border-slate-700/80 bg-[#0a141d]/95 px-4 pt-3 pb-4 shadow-2xl">
+              <div className="text-sm font-bold text-amber-300">{snap.panel.title}</div>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-300 sm:text-sm">
+                {snap.panel.text}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {snap.panel.buttons.map((btn) => {
+                  const styleMap = {
+                    blue: 'bg-sky-500 text-slate-950 hover:bg-sky-400',
+                    green: 'bg-emerald-500 text-slate-950 hover:bg-emerald-400',
+                    red: 'bg-rose-600 text-white hover:bg-rose-500',
+                    amber: 'bg-amber-400 text-slate-950 hover:bg-amber-300',
+                    violet: 'bg-violet-500 text-white hover:bg-violet-400',
+                    neutral: 'bg-slate-700 text-slate-100 hover:bg-slate-600',
+                  };
+                  return (
+                    <button
+                      key={btn.id}
+                      type="button"
+                      disabled={btn.disabled}
+                      onClick={btn.onClick}
+                      className={`rounded-lg px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${styleMap[btn.variant]}`}
+                    >
+                      {btn.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Dice Roll Overlay */}
+          {snap.diceOverlay.visible && (
+            <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center bg-black/45">
+              {snap.diceOverlay.kind === 'normal' ? (
+                <div className="animate-dice-roll grid h-24 w-24 grid-cols-3 grid-rows-3 gap-1 rounded-2xl border border-slate-300 bg-gradient-to-br from-white to-slate-200 p-3.5 shadow-2xl">
+                  {Array.from({ length: 9 }).map((_, idx) => {
+                    const pat: Record<number, number[]> = {
+                      1: [4],
+                      2: [0, 8],
+                      3: [0, 4, 8],
+                      4: [0, 2, 6, 8],
+                      5: [0, 2, 4, 6, 8],
+                      6: [0, 2, 3, 5, 6, 8],
+                    };
+                    const visible = pat[snap.diceOverlay.value]?.includes(idx);
+                    return (
+                      <span
+                        key={idx}
+                        className={`rounded-full bg-slate-900 ${visible ? 'opacity-100' : 'opacity-0'}`}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="animate-dice-roll flex h-24 w-24 items-center justify-center rounded-2xl border-2 border-slate-600 bg-gradient-to-br from-slate-800 to-black shadow-2xl">
+                  {snap.diceOverlay.face === 'VERT' && (
+                    <span className="h-11 w-11 rounded-full bg-emerald-500 shadow-[0_0_16px_#22c55e]" />
+                  )}
+                  {snap.diceOverlay.face === 'ROUGE' && (
+                    <span className="h-11 w-11 rounded-full bg-rose-500 shadow-[0_0_16px_#ef4444]" />
+                  )}
+                  {snap.diceOverlay.face === 'H' && (
+                    <span className="text-4xl font-black text-white">H</span>
+                  )}
+                  {snap.diceOverlay.face === 'X2' && (
+                    <span className="text-4xl font-black text-amber-300">×2</span>
+                  )}
+                </div>
+              )}
+              <div className="mt-3 rounded-lg bg-slate-950/90 px-4 py-1.5 text-sm font-semibold text-slate-100 shadow-lg">
+                {snap.diceOverlay.label}
+              </div>
+            </div>
+          )}
+
+          {/* Toast Notification */}
+          {snap.toast && (
+            <div className="pointer-events-none fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-slate-700 bg-[#0a141d]/95 px-4 py-2 text-center text-xs font-medium text-slate-100 shadow-xl sm:text-sm">
+              {snap.toast}
+            </div>
+          )}
+
+          {/* Journal Side Drawer */}
+          {drawerOpen && (
+            <>
+              <div
+                onClick={() => toggleDrawer(false)}
+                className="fixed inset-0 z-30 bg-black/50"
+              />
+              <aside className="fixed top-0 right-0 bottom-0 z-40 flex w-[min(88vw,350px)] flex-col border-l border-slate-700 bg-[#0a141d] p-4 shadow-2xl">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                  <h3 className="text-sm font-bold text-amber-300">Journal de partie</h3>
+                  <button
+                    type="button"
+                    onClick={() => toggleDrawer(false)}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="my-2.5 max-h-36 overflow-y-auto border-b border-slate-800 pb-2.5 text-xs text-slate-400">
+                  <div className="mb-1 font-semibold text-slate-200">Propriétés :</div>
+                  {HOTELS.map((h) => {
+                    const e = snap.estates[h.id];
+                    const own = e.owner !== null ? snap.players[e.owner].name : 'Disponible';
+                    return (
+                      <div key={h.id} className="flex justify-between py-0.5">
+                        <span className="font-medium text-slate-300">{h.name}</span>
+                        <span>
+                          {own}
+                          {e.stage > 0 ? ` · ${stageName(h, e.stage)}` : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex-1 space-y-1.5 overflow-y-auto text-xs">
+                  {snap.logs.map((l) => {
+                    const col =
+                      l.kind === 'ok'
+                        ? 'text-emerald-300'
+                        : l.kind === 'bad'
+                          ? 'text-rose-300'
+                          : l.kind === 'imp'
+                            ? 'text-sky-300'
+                            : l.kind === 'warn'
+                              ? 'text-amber-300'
+                              : 'text-slate-300';
+                    return (
+                      <div key={l.id} className={`border-b border-slate-800/60 pb-1 ${col}`}>
+                        {l.msg}
+                      </div>
+                    );
+                  })}
+                </div>
+              </aside>
+            </>
+          )}
+
+          {/* Debtor Choice Modal (User Request #4: Human chooses which hotel to sell) */}
+          {snap.debtChoice && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="w-full max-w-md rounded-2xl border border-amber-400/70 bg-[#0d1822] p-5 shadow-2xl">
+                <h2 className="font-display text-xl font-bold text-amber-300">
+                  Découvert — Choisissez un bien à vendre
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-300">
+                  {snap.debtChoice.debtorName}, il vous manque{' '}
+                  <strong className="font-mono-num text-rose-300">
+                    {snap.debtChoice.debtAmount.toLocaleString('fr-FR')} €
+                  </strong>
+                  . Sélectionnez quel hôtel mettre aux enchères en premier :
+                </p>
+
+                <div className="mt-4 space-y-2">
+                  {snap.debtChoice.options.map((opt) => (
+                    <button
+                      key={opt.hotel.id}
+                      type="button"
+                      onClick={() => engineRef.current?.chooseDebtProperty(opt.hotel.id)}
+                      className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-left transition-colors hover:border-amber-400 hover:bg-slate-800"
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-white">{opt.hotel.name}</div>
+                        <div className="text-xs text-slate-400">{opt.stageLabel}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-mono-num text-xs font-bold text-amber-300">
+                          Base {opt.nominalValue.toLocaleString('fr-FR')} €
+                        </div>
+                        <div className="text-[11px] text-sky-300">Mettre aux enchères</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Debt Summary Modal */}
+          {snap.debtSummary && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="w-full max-w-md rounded-2xl border border-slate-600 bg-[#0d1822] p-5 shadow-2xl">
+                <h2 className="font-display text-xl font-bold text-amber-300">
+                  {snap.debtSummary.title}
+                </h2>
+                <p className="mt-2 text-sm text-slate-300">{snap.debtSummary.description}</p>
+                {snap.debtSummary.sales.length > 0 && (
+                  <ul className="mt-3 space-y-1 rounded-lg bg-slate-900/90 p-3 text-xs text-slate-200">
+                    {snap.debtSummary.sales.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-3 text-sm text-slate-200">
+                  Solde final :{' '}
+                  <strong className="font-mono-num text-amber-300">
+                    {snap.debtSummary.finalMoney.toLocaleString('fr-FR')} €
+                  </strong>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.closeDebtSummary()}
+                  className="mt-4 w-full rounded-xl bg-amber-400 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300"
+                >
+                  Continuer la partie
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Winner Modal */}
+          {snap.over && snap.winner && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+              <div className="w-full max-w-md rounded-2xl border border-amber-400 bg-[#0d1822] p-6 text-center shadow-2xl">
+                <h2 className="font-display text-3xl font-black text-amber-300">Victoire !</h2>
+                <p className="mt-2 text-base text-slate-100">
+                  <strong>{snap.winner.name}</strong> remporte la partie !
+                </p>
+                <p className="mt-1 text-sm text-slate-400">
+                  Fortune :{' '}
+                  <span className="font-mono-num font-bold text-amber-300">
+                    {snap.winner.money.toLocaleString('fr-FR')} €
+                  </span>{' '}
+                  · Complexes : {snap.winner.hotels.length}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="mt-5 w-full rounded-xl bg-amber-400 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-amber-300"
+                >
+                  Rejouer une partie
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Title Deeds Modal */}
+          {deedsOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="flex max-h-[84vh] w-full max-w-xl flex-col rounded-2xl border border-slate-700 bg-[#0d1822] p-5 shadow-2xl">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <h2 className="font-display text-xl font-bold text-amber-300">
+                    Titres de propriété
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setDeedsOpen(false)}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-1">
+                  {HOTELS.map((h) => {
+                    const e = snap.estates[h.id];
+                    const own = e.owner !== null ? snap.players[e.owner].name : 'Banque';
+                    return (
+                      <div
+                        key={h.id}
+                        className="rounded-xl border border-slate-700 bg-slate-900/90 p-3"
+                      >
+                        <div className="flex items-baseline justify-between">
+                          <span
+                            className="font-display text-lg font-black italic"
+                            style={{ color: h.accentHex }}
+                          >
+                            {h.name}
+                          </span>
+                          <span className="text-xs text-slate-400">{own}</span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-300">
+                          Terrain {h.terrain} € (rachat {h.terrain / 2} €) · Entrée {h.entry} € ·
+                          Bât. {h.bp} € · Ann. {h.ann.join('/') || '—'} € · Loisirs {h.leisure} €
+                        </div>
+                        <table className="font-mono-num mt-2 w-full border-collapse text-center text-[11px]">
+                          <thead>
+                            <tr className="bg-slate-800 text-amber-300">
+                              <th className="border border-slate-700 px-1 py-0.5">Cat.</th>
+                              {[1, 2, 3, 4, 5, 6].map((d) => (
+                                <th key={d} className="border border-slate-700 px-1 py-0.5">
+                                  {d}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {h.units.map((u, idx) => (
+                              <tr key={idx} className="text-slate-200">
+                                <td className="border border-slate-700 px-1 py-0.5 text-amber-400">
+                                  {'★'.repeat(Math.min(5, idx + 1))}
+                                </td>
+                                {[1, 2, 3, 4, 5, 6].map((d) => (
+                                  <td key={d} className="border border-slate-700 px-1 py-0.5">
+                                    {u * d}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDeedsOpen(false)}
+                  className="mt-3 w-full rounded-xl bg-sky-500 py-2 text-sm font-bold text-slate-950 hover:bg-sky-400"
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Rules Modal */}
+          {helpOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0d1822] p-5 shadow-2xl">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <h2 className="font-display text-xl font-bold text-amber-300">
+                    Règles de la partie
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setHelpOpen(false)}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+                <div className="mt-3 space-y-2 text-sm leading-relaxed text-slate-300">
+                  <p>
+                    <strong>Déplacement :</strong> Sens horaire depuis le parking Départ. Un{' '}
+                    <strong>6</strong> permet de rejouer. Les cases occupées sont sautées.
+                  </p>
+                  <p>
+                    <strong>Lignes jaunes :</strong> Banque (+2 000 € sauf si 2 joueurs restants sur
+                    une partie à plus de 2) et Mairie (achat d&apos;une borne d&apos;entrée par hôtel
+                    déjà bâti).
+                  </p>
+                  <p>
+                    <strong>Case Achat &amp; Permis :</strong> Le dé noir spécial (Vert = normal,
+                    Rouge = refusé, H = gratuit, ×2 = double) s&apos;applique à l&apos;achat et aux
+                    constructions. Un terrain nu adverse peut être racheté à moitié prix avec accord
+                    du propriétaire.
+                  </p>
+                  <p>
+                    <strong>Dettes &amp; Enchères :</strong> En cas de découvert, vous choisissez quel
+                    hôtel mettre aux enchères en premier pour éponger votre dette.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHelpOpen(false)}
+                  className="mt-4 w-full rounded-xl bg-sky-500 py-2 text-sm font-bold text-slate-950 hover:bg-sky-400"
+                >
+                  Compris
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+}
