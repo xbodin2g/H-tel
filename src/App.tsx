@@ -25,8 +25,8 @@ import { COLOR_OPTS, HOTELS, maxStage, rentUnit, stageName } from './game/consta
 import { CamMode } from './game/engine3d';
 import { AIProfile, GameEngine, GameSnapshot, PlayerSpec } from './game/gameEngine';
 
-const INTRO_GIF = '/assets/aistudio/Intro_f117eb57.gif';
-const DEFAULT_BOARD_PNG = '/assets/aistudio/plateau_6ef39921.png';
+const INTRO_GIF = `${import.meta.env.BASE_URL}assets/aistudio/Intro_f117eb57.gif`;
+const DEFAULT_BOARD_PNG = `${import.meta.env.BASE_URL}assets/aistudio/plateau_6ef39921.png`;
 
 type ScreenPhase = 'menu' | 'intro' | 'playing';
 
