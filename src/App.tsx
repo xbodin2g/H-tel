@@ -4,6 +4,7 @@ import {
   Compass,
   FileText,
   LocateFixed,
+  LogOut,
   Map as MapIcon,
   Minus,
   Moon,
@@ -69,7 +70,10 @@ export default function App() {
   const [deedsOpen, setDeedsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
+  const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
+  const [canvasKey, setCanvasKey] = useState(0);
   const [camMenuOpen, setCamMenuOpen] = useState(true);
+  const [winnerMinimized, setWinnerMinimized] = useState(false);
 
   const introAudioRef = useRef<AudioEngine | null>(null);
   const introTimerRef = useRef<number | null>(null);
@@ -112,6 +116,7 @@ export default function App() {
     const cfg = pendingStartRef.current;
     if (!cfg || !canvasRef.current) return;
     setPhase('playing');
+    setWinnerMinimized(false);
     engineRef.current?.dispose();
     const engine = new GameEngine(canvasRef.current, (nextSnap) => {
       setSnap(nextSnap);
@@ -178,12 +183,31 @@ export default function App() {
     engineRef.current?.setDrawerOpen(next);
   };
 
+  const quitToMenu = () => {
+    if (introTimerRef.current) {
+      window.clearTimeout(introTimerRef.current);
+      introTimerRef.current = null;
+    }
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    setQuitConfirmOpen(false);
+    setDrawerOpen(false);
+    setDeedsOpen(false);
+    setHelpOpen(false);
+    setDebugOpen(false);
+    setWinnerMinimized(false);
+    setSnap(null);
+    setCanvasKey((k) => k + 1);
+    setPhase('menu');
+  };
+
   const activePlayer = snap ? snap.players[snap.cur] : null;
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#16222b] select-none">
       {/* Dedicated WebGL Canvas Container */}
       <canvas
+        key={canvasKey}
         ref={canvasRef}
         className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
       />
@@ -791,12 +815,14 @@ export default function App() {
 
           {/* Bottom Action Dock */}
           {snap.panel && !snap.over && (
-            <div className="pointer-events-auto fixed right-0 bottom-0 left-0 z-20 mx-auto max-w-3xl rounded-t-2xl border-t border-x border-slate-700/80 bg-[#0a141d]/95 px-4 pt-3 pb-4 shadow-2xl">
-              <div className="text-sm font-bold text-amber-300">{snap.panel.title}</div>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-300 sm:text-sm">
-                {snap.panel.text}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
+            <div className="action-dock pointer-events-auto fixed right-0 bottom-0 left-0 z-20 mx-auto max-w-3xl rounded-t-2xl border-t border-x border-slate-700/80 bg-[#0a141d]/95 px-4 pt-3 pb-4 shadow-2xl">
+              <div className="action-dock-copy">
+                <div className="action-dock-title text-sm font-bold text-amber-300">{snap.panel.title}</div>
+                <p className="action-dock-text mt-0.5 text-xs leading-relaxed text-slate-300 sm:text-sm">
+                  {snap.panel.text}
+                </p>
+              </div>
+              <div className="action-dock-actions mt-3 flex flex-wrap gap-2">
                 {snap.panel.buttons.map((btn) => {
                   const styleMap = {
                     blue: 'bg-sky-500 text-slate-950 hover:bg-sky-400',
@@ -812,7 +838,7 @@ export default function App() {
                       type="button"
                       disabled={btn.disabled}
                       onClick={btn.onClick}
-                      className={`rounded-lg px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${styleMap[btn.variant]}`}
+                      className={`action-dock-btn rounded-lg px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${styleMap[btn.variant]}`}
                     >
                       {btn.label}
                     </button>
@@ -954,8 +980,49 @@ export default function App() {
                     );
                   })}
                 </div>
+
+                <div className="mt-3 border-t border-slate-800 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setQuitConfirmOpen(true)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/60 bg-rose-950/60 px-3 py-2.5 text-xs font-bold text-rose-200 transition-colors hover:bg-rose-900/70 hover:text-white"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Quitter la partie</span>
+                  </button>
+                </div>
               </aside>
             </>
+          )}
+
+          {/* Quit Game Confirmation Modal */}
+          {quitConfirmOpen && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4">
+              <div className="w-full max-w-sm rounded-2xl border border-rose-500/60 bg-[#0d1822] p-5 shadow-2xl">
+                <h2 className="font-display text-lg font-bold text-rose-300">
+                  Quitter la partie ?
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  La partie en cours sera arrêtée et vous retournerez au menu principal.
+                </p>
+                <div className="mt-5 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setQuitConfirmOpen(false)}
+                    className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-2.5 text-sm font-bold text-slate-100 transition-colors hover:bg-slate-700"
+                  >
+                    Continuer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={quitToMenu}
+                    className="flex-1 rounded-xl bg-rose-600 py-2.5 text-sm font-bold text-white transition-colors hover:bg-rose-500"
+                  >
+                    Quitter
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Debtor Choice Modal (User Request #4: Human chooses which hotel to sell) */}
@@ -1030,29 +1097,76 @@ export default function App() {
             </div>
           )}
 
-          {/* Winner Modal */}
+          {/* Winner Overlay (positioned low & collapsible so the 3D podium, car & fireworks stay unobstructed) */}
           {snap.over && snap.winner && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-              <div className="w-full max-w-md rounded-2xl border border-amber-400 bg-[#0d1822] p-6 text-center shadow-2xl">
-                <h2 className="font-display text-3xl font-black text-amber-300">Victoire !</h2>
-                <p className="mt-2 text-base text-slate-100">
-                  <strong>{snap.winner.name}</strong> remporte la partie !
-                </p>
-                <p className="mt-1 text-sm text-slate-400">
-                  Fortune :{' '}
-                  <span className="font-mono-num font-bold text-amber-300">
-                    {snap.winner.money.toLocaleString('fr-FR')} €
-                  </span>{' '}
-                  · Complexes : {snap.winner.hotels.length}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="mt-5 w-full rounded-xl bg-amber-400 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-amber-300"
-                >
-                  Rejouer une partie
-                </button>
-              </div>
+            <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-3 sm:bottom-6">
+              {winnerMinimized ? (
+                <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-amber-400/80 bg-[#0d1822]/95 px-3.5 py-2 shadow-2xl">
+                  <span
+                    className="h-3 w-3 rounded-sm border border-white/60"
+                    style={{
+                      backgroundColor: `#${snap.winner.color.toString(16).padStart(6, '0')}`,
+                    }}
+                  />
+                  <span className="text-sm font-bold text-amber-300">
+                    Victoire : {snap.winner.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setWinnerMinimized(false)}
+                    className="ml-2 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-100 hover:bg-slate-700"
+                  >
+                    Bilan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                  >
+                    Rejouer
+                  </button>
+                </div>
+              ) : (
+                <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-amber-400 bg-[#0d1822]/95 p-4 text-center shadow-2xl sm:p-5">
+                  <div className="flex items-center justify-center gap-2">
+                    <span
+                      className="h-3.5 w-3.5 rounded-sm border border-white/70"
+                      style={{
+                        backgroundColor: `#${snap.winner.color.toString(16).padStart(6, '0')}`,
+                      }}
+                    />
+                    <h2 className="font-display text-2xl font-black text-amber-300 sm:text-3xl">
+                      Victoire !
+                    </h2>
+                  </div>
+                  <p className="mt-1.5 text-sm text-slate-100 sm:text-base">
+                    <strong>{snap.winner.name}</strong> remporte la partie !
+                  </p>
+                  <p className="mt-1 text-xs text-slate-300 sm:text-sm">
+                    Fortune :{' '}
+                    <span className="font-mono-num font-bold text-amber-300">
+                      {snap.winner.money.toLocaleString('fr-FR')} €
+                    </span>{' '}
+                    · Complexes : {snap.winner.hotels.length}
+                  </p>
+                  <div className="mt-4 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWinnerMinimized(true)}
+                      className="flex-1 rounded-xl border border-slate-600 bg-slate-800 py-2 text-xs font-bold text-slate-100 hover:bg-slate-700 sm:text-sm"
+                    >
+                      Admirer le podium 3D
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="flex-1 rounded-xl bg-amber-400 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 sm:text-sm"
+                    >
+                      Rejouer
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

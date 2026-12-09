@@ -26,6 +26,7 @@ export class ToonLibrary {
   private gradient3: THREE.DataTexture;
   private gradient4: THREE.DataTexture;
   private matCache = new Map<string, THREE.Material>();
+  private sharedMats = new Set<THREE.Material>();
   private texCache = new Map<string, THREE.CanvasTexture>();
   private nightMaterials: THREE.MeshToonMaterial[] = [];
   private lampMaterials: THREE.MeshBasicMaterial[] = [];
@@ -35,8 +36,8 @@ export class ToonLibrary {
   public nightBlend = 0;
 
   constructor() {
-    this.gradient3 = this.makeGradient([92, 185, 255]);
-    this.gradient4 = this.makeGradient([80, 145, 208, 255]);
+    this.gradient3 = this.makeGradient([132, 208, 255]);
+    this.gradient4 = this.makeGradient([118, 178, 224, 255]);
     this.outlineMat = new THREE.MeshBasicMaterial({
       color: 0x16181f,
       side: THREE.BackSide,
@@ -46,6 +47,24 @@ export class ToonLibrary {
       transparent: true,
       opacity: 0.62,
     });
+    this.sharedMats.add(this.outlineMat);
+    this.sharedMats.add(this.edgeMat);
+  }
+
+  public isSharedMaterial(mat: THREE.Material): boolean {
+    return this.sharedMats.has(mat);
+  }
+
+  public isSharedTexture(tex: THREE.Texture): boolean {
+    if (tex === this.gradient3 || tex === this.gradient4) return true;
+    for (const v of this.texCache.values()) {
+      if (v === tex) return true;
+    }
+    return false;
+  }
+
+  public getGradient3(): THREE.DataTexture {
+    return this.gradient3;
   }
 
   private makeGradient(steps: number[]): THREE.DataTexture {
@@ -104,6 +123,7 @@ export class ToonLibrary {
     }
 
     this.matCache.set(key, mat);
+    this.sharedMats.add(mat);
     return mat;
   }
 
@@ -114,6 +134,7 @@ export class ToonLibrary {
     const mat = new THREE.MeshBasicMaterial({ color });
     this.lampMaterials.push(mat);
     this.matCache.set(key, mat);
+    this.sharedMats.add(mat);
     return mat;
   }
 
@@ -229,17 +250,17 @@ export class ToonLibrary {
     switch (style) {
       case 'royalMain':
       case 'royalTower': {
-        // Sky-blue glossy mirror glass curtain wall with crisp blue grid & white-blue reflection streaks
+        // Vivid azure-sapphire mirror glass curtain wall with crisp reflections
         const grad = g.createLinearGradient(0, 0, 256, 512);
-        grad.addColorStop(0, '#1377c9');
-        grad.addColorStop(0.35, '#29a5f3');
-        grad.addColorStop(0.65, '#1988dc');
-        grad.addColorStop(1, '#4ac0ff');
+        grad.addColorStop(0, '#0c7de0');
+        grad.addColorStop(0.35, '#29b6ff');
+        grad.addColorStop(0.65, '#1294ed');
+        grad.addColorStop(1, '#5cd6ff');
         g.fillStyle = grad;
         g.fillRect(0, 0, 256, 512);
 
         // Diagonal cloud/sky reflection glint across glass
-        g.fillStyle = 'rgba(225, 248, 255, 0.24)';
+        g.fillStyle = 'rgba(235, 252, 255, 0.30)';
         g.beginPath();
         g.moveTo(0, 120);
         g.lineTo(256, 20);
@@ -258,10 +279,10 @@ export class ToonLibrary {
             const x = c * cw + 6;
             const y = r * rh + 6;
             const lit = (r * 3 + c) % 3 === 0;
-            g.strokeStyle = '#0c447c';
+            g.strokeStyle = '#094385';
             g.lineWidth = 4;
             g.strokeRect(c * cw + 1, r * rh + 1, cw - 2, rh - 2);
-            g.fillStyle = 'rgba(180, 238, 255, 0.36)';
+            g.fillStyle = 'rgba(198, 245, 255, 0.38)';
             g.fillRect(x, y, cw - 12, rh - 14);
             if (lit) {
               eg.fillStyle = '#ffe999';
@@ -286,8 +307,8 @@ export class ToonLibrary {
       }
 
       case 'royalLobby': {
-        // Cream & blue glass entrance facade (Royal-annexe3_e24c5582.jpg)
-        g.fillStyle = '#dcebf5';
+        // Bright ivory & sky-blue glass entrance facade
+        g.fillStyle = '#edf6fc';
         g.fillRect(0, 0, 256, 512);
         // Upper transom row of blue-framed squares
         for (let c = 0; c < 6; c++) {
@@ -297,20 +318,20 @@ export class ToonLibrary {
         drawWindow(16, 185, 92, 280, '#a6dff5', '#154d85', false, true);
         drawWindow(148, 185, 92, 280, '#a6dff5', '#154d85', false, true);
         // Subtle green garden reflection in lower lobby glass
-        g.fillStyle = 'rgba(67,160,71,0.35)';
+        g.fillStyle = 'rgba(67,160,71,0.38)';
         g.fillRect(18, 360, 88, 100);
         g.fillRect(150, 360, 88, 100);
         break;
       }
 
       case 'fuji': {
-        // Metallic bronze-amber reflective glass curtain wall (Fujiyama-principal_0e71b554.jpg)
+        // Vivid golden-amber & copper reflective glass curtain wall
         const grad = g.createLinearGradient(0, 0, 256, 0);
-        grad.addColorStop(0, '#9c6c29');
-        grad.addColorStop(0.28, '#deb25a');
-        grad.addColorStop(0.52, '#f9dc8c');
-        grad.addColorStop(0.75, '#c58f3c');
-        grad.addColorStop(1, '#85571e');
+        grad.addColorStop(0, '#c27b20');
+        grad.addColorStop(0.28, '#f0ba48');
+        grad.addColorStop(0.52, '#ffe585');
+        grad.addColorStop(0.75, '#e39a2b');
+        grad.addColorStop(1, '#ab6616');
         g.fillStyle = grad;
         g.fillRect(0, 0, 256, 512);
 
@@ -319,7 +340,7 @@ export class ToonLibrary {
         const cw = 256 / cols;
         const rh = 512 / rows;
         for (let r = 0; r < rows; r++) {
-          g.fillStyle = '#2d1c12';
+          g.fillStyle = '#361f10';
           g.fillRect(0, r * rh, 256, 5);
           for (let c = 0; c < cols; c++) {
             g.fillRect(c * cw, 0, 5, 512);
@@ -334,11 +355,10 @@ export class ToonLibrary {
 
       case 'tajMain':
       case 'tajWing': {
-        // Warm ivory/cream cardstock with 3 tiers of pointed Islamic arches (Taj_Mahal-Annexe_1-2webp_b68be153.jpg)
-        g.fillStyle = '#f2dfb4';
+        // Sunlit warm ivory marble cardstock with vivid arched relief
+        g.fillStyle = '#fff0c9';
         g.fillRect(0, 0, 256, 512);
-        // Subtle cream cornice lines
-        g.fillStyle = '#dfbe83';
+        g.fillStyle = '#e8c47d';
         g.fillRect(0, 0, 256, 16);
         g.fillRect(0, 170, 256, 10);
         g.fillRect(0, 340, 256, 10);
@@ -350,20 +370,19 @@ export class ToonLibrary {
             const wx = c * cw + cw * 0.2;
             const ww = cw * 0.6;
             const wy = 28 + r * 168;
-            drawWindow(wx, wy, ww, 118, '#a35d3b', '#7b4125', true, (r + c) % 2 === 0);
+            drawWindow(wx, wy, ww, 118, '#b85b30', '#853c1b', true, (r + c) % 2 === 0);
           }
         }
         break;
       }
 
       case 'boom': {
-        // Cream walls with grey vertical pillars + alternating orange & slate-blue horizontal balconies (Boomerang_f613787d.jpg)
-        g.fillStyle = '#f3e5c6';
+        // Sunny cream walls with crisp piers + vivid tangerine-orange & bright azure-blue balconies
+        g.fillStyle = '#fff1cf';
         g.fillRect(0, 0, 256, 512);
         const cols = 4;
         const cw = 256 / cols;
-        // Vertical slate-grey mullions
-        g.fillStyle = '#8d9ba4';
+        g.fillStyle = '#9aaeb8';
         for (let c = 0; c < cols; c++) {
           g.fillRect(c * cw, 0, 9, 512);
         }
@@ -377,11 +396,9 @@ export class ToonLibrary {
           for (let c = 0; c < cols; c++) {
             const bx = c * cw + 12;
             const bw = cw - 17;
-            // Window behind balcony
-            g.fillStyle = '#3d586b';
+            g.fillStyle = '#335c75';
             g.fillRect(bx + 2, y, bw - 4, fh * 0.34);
-            // Balcony sill
-            g.fillStyle = isOrange ? '#de7833' : '#7b93a8';
+            g.fillStyle = isOrange ? '#f56e1e' : '#4a8ec2';
             g.fillRect(bx, y + fh * 0.34, bw, fh * 0.36);
             g.strokeStyle = '#6c5334';
             g.lineWidth = 2;
@@ -397,14 +414,12 @@ export class ToonLibrary {
       }
 
       case 'waikikiMain': {
-        // Mint-green bamboo walls with dark red/crimson X-bracing and red-framed grid windows (s-l1200__16__1017735f.jpg)
-        g.fillStyle = '#89ba82';
+        // Fresh vibrant tropical jade-green bamboo walls with rich red trim
+        g.fillStyle = '#7ad674';
         g.fillRect(0, 0, 256, 512);
-        // Horizontal wooden dado beam
-        g.fillStyle = '#6c422a';
+        g.fillStyle = '#754126';
         g.fillRect(0, 285, 256, 16);
-        // Red diagonal lower X-bracing
-        g.strokeStyle = '#9e3229';
+        g.strokeStyle = '#c43227';
         g.lineWidth = 10;
         for (let x = -64; x < 320; x += 64) {
           g.beginPath();
@@ -414,10 +429,9 @@ export class ToonLibrary {
           g.lineTo(x, 512);
           g.stroke();
         }
-        // Upper red-framed windows
         for (let c = 0; c < 3; c++) {
-          drawWindow(18 + c * 80, 92, 62, 130, '#f3f7f4', '#9e3229', false, true);
-          g.fillStyle = '#9e3229';
+          drawWindow(18 + c * 80, 92, 62, 130, '#f7fbf8', '#c43227', false, true);
+          g.fillStyle = '#c43227';
           g.fillRect(18 + c * 80, 154, 62, 7);
           g.fillRect(46 + c * 80, 92, 6, 130);
         }
@@ -425,12 +439,12 @@ export class ToonLibrary {
       }
 
       case 'waikikiHutSide': {
-        // Long side walls of Waikiki bungalows: bamboo weave + dado + 2 horizontal windows (NO door!)
-        g.fillStyle = '#dcc176';
+        // Sunlit golden bamboo walls
+        g.fillStyle = '#f0d068';
         g.fillRect(0, 0, 256, 512);
-        g.fillStyle = '#c5a454';
+        g.fillStyle = '#dbaf46';
         g.fillRect(0, 315, 256, 197);
-        g.strokeStyle = '#8b4328';
+        g.strokeStyle = '#994322';
         g.lineWidth = 8;
         for (let x = -128; x < 384; x += 38) {
           g.beginPath();
@@ -440,21 +454,21 @@ export class ToonLibrary {
           g.lineTo(x, 512);
           g.stroke();
         }
-        g.fillStyle = '#8b4328';
+        g.fillStyle = '#994322';
         g.fillRect(0, 312, 256, 12);
-        drawWindow(28, 178, 82, 92, '#cce4f0', '#794225', false, true);
-        drawWindow(146, 178, 82, 92, '#cce4f0', '#794225', false, true);
+        drawWindow(28, 178, 82, 92, '#d8f1fc', '#794225', false, true);
+        drawWindow(146, 178, 82, 92, '#d8f1fc', '#794225', false, true);
         break;
       }
 
       case 'waikikiHutDoor':
       case 'safari': {
-        // Short front gable (Waikiki) / Safari lodge facade: centered bright blue door + lattice dado
-        g.fillStyle = '#dcc176';
+        // Bright ochre-gold woven bamboo & vivid azure plank door
+        g.fillStyle = '#f0cc64';
         g.fillRect(0, 0, 256, 512);
-        g.fillStyle = '#c5a454';
+        g.fillStyle = '#d9ac41';
         g.fillRect(0, 315, 256, 197);
-        g.strokeStyle = '#8b4328';
+        g.strokeStyle = '#964220';
         g.lineWidth = 8;
         for (let x = -128; x < 384; x += 38) {
           g.beginPath();
@@ -464,16 +478,15 @@ export class ToonLibrary {
           g.lineTo(x, 512);
           g.stroke();
         }
-        g.fillStyle = '#8b4328';
+        g.fillStyle = '#964220';
         g.fillRect(0, 312, 256, 12);
 
-        // Centered bright blue vertical plank door
-        g.fillStyle = '#1b85cf';
+        g.fillStyle = '#1894eb';
         g.fillRect(98, 200, 60, 312);
         g.strokeStyle = '#6d3b22';
         g.lineWidth = 6;
         g.strokeRect(98, 200, 60, 312);
-        g.strokeStyle = '#6ec2ff';
+        g.strokeStyle = '#8ad4ff';
         g.lineWidth = 2;
         [113, 128, 143].forEach((lx) => {
           g.beginPath();
@@ -482,8 +495,8 @@ export class ToonLibrary {
           g.stroke();
         });
 
-        drawWindow(16, 198, 66, 76, '#cce4f0', '#794225', false, true);
-        drawWindow(174, 198, 66, 76, '#cce4f0', '#794225', false, true);
+        drawWindow(16, 198, 66, 76, '#d8f1fc', '#794225', false, true);
+        drawWindow(174, 198, 66, 76, '#d8f1fc', '#794225', false, true);
         break;
       }
 
@@ -491,12 +504,12 @@ export class ToonLibrary {
       case 'presidentFront':
       case 'presidentMain':
       case 'presidentMainFront': {
-        // Bright silver reflective panels separated by vibrant electric-blue grid lines
+        // Crisp gleaming white-silver chrome panels with vibrant electric-blue grid lines
         const grad = g.createLinearGradient(0, 0, 256, 512);
-        grad.addColorStop(0, '#c2ccd4');
-        grad.addColorStop(0.4, '#eef3f7');
-        grad.addColorStop(0.75, '#adb9c4');
-        grad.addColorStop(1, '#e1e8ee');
+        grad.addColorStop(0, '#dde7f0');
+        grad.addColorStop(0.4, '#ffffff');
+        grad.addColorStop(0.75, '#cad8e6');
+        grad.addColorStop(1, '#f4f8fc');
         g.fillStyle = grad;
         g.fillRect(0, 0, 256, 512);
 
@@ -505,7 +518,7 @@ export class ToonLibrary {
         const cw = 256 / cols;
         const rh = 512 / rows;
         for (let r = 0; r < rows; r++) {
-          g.fillStyle = '#0f6db8';
+          g.fillStyle = '#1082e3';
           g.fillRect(0, r * rh, 256, 6);
           for (let c = 0; c < cols; c++) {
             g.fillRect(c * cw, 0, 6, 512);
@@ -516,9 +529,8 @@ export class ToonLibrary {
           }
         }
 
-        // Entrance arch ONLY on the front face facing the board grounds!
         if (style === 'presidentFront' || style === 'presidentMainFront') {
-          g.fillStyle = '#1d324c';
+          g.fillStyle = '#16355c';
           g.fillRect(88, 430, 80, 82);
           g.strokeStyle = '#90caf9';
           g.lineWidth = 4;
@@ -526,12 +538,12 @@ export class ToonLibrary {
         }
 
         if (style === 'presidentMain' || style === 'presidentMainFront') {
-          g.fillStyle = '#eef4f8';
+          g.fillStyle = '#ffffff';
           g.fillRect(28, 22, 200, 44);
-          g.strokeStyle = '#0f6db8';
+          g.strokeStyle = '#1082e3';
           g.lineWidth = 4;
           g.strokeRect(28, 22, 200, 44);
-          g.fillStyle = '#142b47';
+          g.fillStyle = '#0d2b4f';
           g.font = 'bold 26px Georgia, serif';
           g.textAlign = 'center';
           g.textBaseline = 'middle';
@@ -542,32 +554,28 @@ export class ToonLibrary {
 
       case 'etoile':
       case 'etoileMain': {
-        // Parisian deep magenta-crimson walls with cream vertical beaded window bays & blue entry door (s-l1200__9__39b972d3.webp)
-        g.fillStyle = '#c83453';
+        // Rich vivid Parisian rose-crimson walls with bright cream trim & royal blue doorway
+        g.fillStyle = '#dc365a';
         g.fillRect(0, 0, 256, 512);
-        // Subtle brickwork courses
-        g.fillStyle = 'rgba(90, 12, 28, 0.2)';
+        g.fillStyle = 'rgba(110, 10, 32, 0.2)';
         for (let y = 0; y < 512; y += 22) g.fillRect(0, y, 256, 2);
 
-        // Cream corner quoins
-        g.fillStyle = '#f2e4d5';
+        g.fillStyle = '#fff5e8';
         for (let y = 16; y < 512; y += 34) {
           g.fillRect(0, y, 10, 18);
           g.fillRect(246, y, 10, 18);
         }
 
-        // 3 vertical columns of ornate cream-framed windows
         for (let c = 0; c < 3; c++) {
           const cx = 24 + c * 74;
-          g.fillStyle = 'rgba(248, 236, 224, 0.25)';
+          g.fillStyle = 'rgba(255, 245, 232, 0.28)';
           g.fillRect(cx - 4, 24, 68, 470);
           for (let r = 0; r < 3; r++) {
             const wy = 40 + r * 140;
             if (r === 2 && c === 1) {
-              // Central blue entrance door
-              drawWindow(cx + 8, wy + 12, 44, 120, '#175ea1', '#f7ece0', true, false);
+              drawWindow(cx + 8, wy + 12, 44, 120, '#1670c9', '#fff6ec', true, false);
             } else {
-              drawWindow(cx + 8, wy, 44, 96, '#87b2d4', '#f7ece0', false, (r + c) % 2 === 0);
+              drawWindow(cx + 8, wy, 44, 96, '#8fd1fc', '#fff6ec', false, (r + c) % 2 === 0);
             }
           }
         }
@@ -590,44 +598,41 @@ export class ToonLibrary {
       }
 
       case 'mairie': {
-        // Horizontal cream & silver-white concrete bands with red-framed central glass stairwell (Mairie_59ccc6f8.jpg)
-        g.fillStyle = '#dcc5a4';
+        // Warm sunlit beige & crisp frosted glass facade with vivid crimson stairwell frame
+        g.fillStyle = '#efd9b8';
         g.fillRect(0, 0, 256, 512);
         [70, 200, 330, 445].forEach((y) => {
-          g.fillStyle = '#dce4ea';
+          g.fillStyle = '#edf5fa';
           g.fillRect(0, y, 256, 58);
-          g.strokeStyle = '#a48d72';
+          g.strokeStyle = '#b89a74';
           g.lineWidth = 3;
           g.strokeRect(0, y, 256, 58);
         });
-        // Red-framed central vertical stairwell + top gallery windows
-        drawWindow(96, 20, 64, 110, '#cfdbe3', '#9e2a2b', false, true);
-        drawWindow(28, 20, 52, 95, '#cfdbe3', '#9e2a2b', false, true);
-        drawWindow(176, 20, 52, 95, '#cfdbe3', '#9e2a2b', false, true);
-        drawWindow(96, 155, 64, 355, '#cfdbe3', '#9e2a2b', false, true);
+        drawWindow(96, 20, 64, 110, '#d8eef9', '#b8292b', false, true);
+        drawWindow(28, 20, 52, 95, '#d8eef9', '#b8292b', false, true);
+        drawWindow(176, 20, 52, 95, '#d8eef9', '#b8292b', false, true);
+        drawWindow(96, 155, 64, 355, '#d8eef9', '#b8292b', false, true);
         break;
       }
 
       case 'banque': {
-        // Cream stone 2-story classical facade with pilasters, terracotta-red arched windows & brown door (Banque_5a461f62.jpg)
-        g.fillStyle = '#ead7ae';
+        // Sunlit warm cream stone classical facade with bright terracotta arched windows
+        g.fillStyle = '#f5e4bc';
         g.fillRect(0, 0, 256, 512);
-        // Pilasters
-        g.fillStyle = '#f5e8c8';
+        g.fillStyle = '#fff3d4';
         [10, 72, 174, 236].forEach((x) => g.fillRect(x, 0, 12, 512));
-        g.fillStyle = '#cbb384';
+        g.fillStyle = '#d9bd84';
         g.fillRect(0, 235, 256, 14);
 
         for (let c = 0; c < 4; c++) {
           const wx = 22 + c * 56;
-          drawWindow(wx, 44, 34, 130, '#f4efe6', '#b84323', true, true);
+          drawWindow(wx, 44, 34, 130, '#faf5ec', '#cf4821', true, true);
           if (c === 1 || c === 2) {
             if (c === 1) {
-              // Double brown central bank doorway
-              drawWindow(96, 290, 64, 218, '#8d3e23', '#6b2914', true, false);
+              drawWindow(96, 290, 64, 218, '#a14424', '#702710', true, false);
             }
           } else {
-            drawWindow(wx, 290, 34, 180, '#f4efe6', '#b84323', true, true);
+            drawWindow(wx, 290, 34, 180, '#faf5ec', '#cf4821', true, true);
           }
         }
         break;
@@ -703,6 +708,55 @@ export class ToonLibrary {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
+    this.texCache.set(key, tex);
+    return tex;
+  }
+
+  public iceRinkTex(): THREE.CanvasTexture {
+    const key = 'iceRink';
+    const cached = this.texCache.get(key);
+    if (cached) return cached;
+
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 256;
+    const g = cv.getContext('2d')!;
+
+    // Smooth glossy frost-blue ice surface gradient
+    const grad = g.createLinearGradient(0, 0, 256, 256);
+    grad.addColorStop(0, '#c6edff');
+    grad.addColorStop(0.45, '#e8f9ff');
+    grad.addColorStop(1, '#a9def8');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+
+    // Diagonal specular frost glare band
+    g.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    g.beginPath();
+    g.moveTo(0, 95);
+    g.lineTo(155, 0);
+    g.lineTo(215, 0);
+    g.lineTo(0, 155);
+    g.closePath();
+    g.fill();
+
+    // Subtle white ice-skate blade carve arcs & figure-8 loops
+    g.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 16; i++) {
+      const cx = 42 + ((i * 53) % 172);
+      const cy = 42 + ((i * 37) % 172);
+      const rx = 26 + (i % 4) * 14;
+      const ry = 18 + (i % 3) * 12;
+      const a0 = (i * 0.8) % (Math.PI * 2);
+      g.beginPath();
+      g.ellipse(cx, cy, rx, ry, i * 0.4, a0, a0 + Math.PI * 0.95);
+      g.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
     this.texCache.set(key, tex);
     return tex;
   }

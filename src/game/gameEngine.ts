@@ -211,6 +211,7 @@ export class GameEngine {
   private lightingMode: LightingMode = 'auto';
 
   private timers: number[] = [];
+  private disposed = false;
   private onUpdate: (snap: GameSnapshot) => void;
 
   constructor(
@@ -222,10 +223,12 @@ export class GameEngine {
     this.g3 = new HotelScene3D(canvas, {
       onClickWorld: (x, z) => this.clickWorld(x, z),
       onModeChange: () => this.emit(),
+      onFireworkPop: () => this.au.firework(),
     });
   }
 
   private emit(): void {
+    if (this.disposed) return;
     this.onUpdate({
       players: this.players.map((p) => ({ ...p, hotels: [...p.hotels] })),
       cur: this.cur,
@@ -258,6 +261,9 @@ export class GameEngine {
 
   private later(ms: number, fn: () => void): void {
     const id = window.setTimeout(() => {
+      const idx = this.timers.indexOf(id);
+      if (idx >= 0) this.timers.splice(idx, 1);
+      if (this.disposed) return;
       try {
         fn();
       } catch (err) {
@@ -559,7 +565,14 @@ export class GameEngine {
     this.showPermitDie(d, `${label} : ${faceLabel}`, () => {
       if (token !== this.dieToken) return;
       const mult = d === 'ROUGE' ? -1 : d === 'H' ? 0 : d === 'X2' ? 2 : 1;
-      cb(mult, d);
+      const stampPos = this.g3.triggerPermitStamp(d);
+      this.au.stamp(d !== 'ROUGE');
+      this.g3.cutToWorld(stampPos.x, stampPos.z + 0.5, 10.6, 6.8);
+      this.later(820, () => {
+        if (token !== this.dieToken) return;
+        this.g3.restoreCam();
+        cb(mult, d);
+      });
     });
   }
 
@@ -625,7 +638,7 @@ export class GameEngine {
 
     this.later(fromPark ? 1250 : 950, () => {
       p.position = np;
-      this.g3.car(this.cur, p.color, np);
+      this.g3.placeCarOnCell(this.cur, np);
       this.land(np, old);
     });
   }
@@ -1087,16 +1100,24 @@ export class GameEngine {
       this.endTurn();
       return;
     }
+    this.panel = null;
     p.money -= price;
     e.owner = p.id;
     e.invested += price;
     if (!p.hotels.includes(hid)) p.hotels.push(hid);
     this.au.build();
+    this.au.sold();
     this.log(`${p.name} achète ${h.name} (-${price.toLocaleString('fr-FR')} €)`, 'ok');
     this.g3.hotel3(hid, 0, e.entries, p.color, false);
+    const pt = this.g3.triggerPurchaseScene(hid, p.color, false);
+    this.g3.cutToWorld(pt.x, pt.z, 14.5, 8.8);
     this.emit();
-    if (this.settle(p)) return;
-    this.endTurn();
+    this.later(1050, () => {
+      this.g3.restoreCam();
+      this.emit();
+      if (this.settle(p)) return;
+      this.endTurn();
+    });
   }
 
   private offerBuyback(hid: HotelId): void {
@@ -1193,12 +1214,20 @@ export class GameEngine {
     owner.hotels = owner.hotels.filter((x) => x !== hid);
     if (!p.hotels.includes(hid)) p.hotels.push(hid);
     this.pendingBuyback = null;
+    this.panel = null;
     this.au.cash();
+    this.au.sold();
     this.log(`${p.name} rachète ${h.name} à ${owner.name} (${price.toLocaleString('fr-FR')} €)`, 'ok');
     this.g3.hotel3(hid, 0, e.entries, p.color, false);
+    const pt = this.g3.triggerPurchaseScene(hid, p.color, true);
+    this.g3.cutToWorld(pt.x, pt.z, 14.5, 8.8);
     this.emit();
-    if (this.settle(p)) return;
-    this.endTurn();
+    this.later(1050, () => {
+      this.g3.restoreCam();
+      this.emit();
+      if (this.settle(p)) return;
+      this.endTurn();
+    });
   }
 
   private permisRoll(hid: HotelId): void {
@@ -1307,6 +1336,7 @@ export class GameEngine {
       if (p.money < 0) {
         p.bankrupt = true;
         this.au.err();
+        this.g3.triggerBankruptcyScene(p.id, p.color);
         HOTELS.forEach((h) => {
           const e = this.E(h.id);
           if (e.owner === p.id) {
@@ -1463,6 +1493,8 @@ export class GameEngine {
       rounds: 0,
     };
     this.log(`Enchères ouvertes : ${h.name} (mise min. ${base.toLocaleString('fr-FR')} €)`, 'imp');
+    const focus = this.g3.startAuctionScene(h.id);
+    this.g3.cutToWorld(focus.x, focus.z, 15.8, 9.8);
     this.auctionTick();
   }
 
@@ -1486,8 +1518,14 @@ export class GameEngine {
     const price = a.current || a.base;
     this.auc = null;
     this.panel = null;
+    this.au.gavel();
+    if (winner) this.au.sold();
+    this.g3.finishAuctionScene(winner !== null, a.h.id, winner?.color ?? null);
     if (reason) this.log(reason, 'warn');
     this.emit();
+    this.later(820, () => {
+      if (!this.auc && !this.over) this.g3.restoreCam();
+    });
     a.cb(winner, price);
   }
 
@@ -1570,6 +1608,8 @@ export class GameEngine {
     if (!a) return;
     a.current = amt;
     a.last = b.id;
+    this.au.gavel();
+    this.g3.pulseAuctionBid(b.id, b.color);
     this.log(`${b.name} mise ${amt.toLocaleString('fr-FR')} € sur ${a.h.name}`, 'warn');
     a.idx = (a.idx + 1) % a.bidders.length;
     this.panel = null;
@@ -1609,6 +1649,7 @@ export class GameEngine {
       this.over = true;
       this.winner = alive[0] ?? null;
       this.au.win();
+      if (this.winner) this.g3.startVictoryScene(this.winner.id);
       this.emit();
       return;
     }
@@ -1896,10 +1937,13 @@ export class GameEngine {
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.timers.forEach((id) => window.clearTimeout(id));
+    this.timers = [];
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
     if (this.hotelInfoTimer) window.clearTimeout(this.hotelInfoTimer);
     if (this.rentTimer) window.clearTimeout(this.rentTimer);
+    this.rentCallback = null;
     this.g3.dispose();
   }
 }

@@ -23,11 +23,12 @@ interface CharacterRig {
   armR: THREE.Object3D;
   legL: THREE.Object3D;
   legR: THREE.Object3D;
+  setWinter: (on: boolean) => void;
 }
 
 export interface HotelLivingGroup {
   group: THREE.Group;
-  update: (dt: number, elapsed: number) => void;
+  update: (dt: number, elapsed: number, winterWeight?: number, celebrate?: boolean) => void;
 }
 
 interface CostumePalette {
@@ -74,10 +75,13 @@ const HOTEL_COSTUMES: Record<HotelId, CostumePalette[]> = {
   ],
 };
 
+const WINTER_COAT_COLORS = [0x9e1b32, 0x1b4965, 0x2d6a4f, 0xc86d19, 0x5e35b1, 0x00695c];
+const WINTER_SCARF_COLORS = [0xffca28, 0xe53935, 0x29b6f6, 0xfafafa, 0xff7043, 0x66bb6a];
+
 function buildThemedCharacter(
   lib: ToonLibrary,
   palette: CostumePalette,
-  opts: { swimwear?: boolean; hasRacket?: boolean } = {}
+  opts: { swimwear?: boolean; hasRacket?: boolean; hasSkates?: boolean; coatIdx?: number } = {}
 ): CharacterRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -97,6 +101,18 @@ function buildThemedCharacter(
   const legR = new THREE.Mesh(legGeo, pantsMat);
   legR.position.set(0.022, 0.105, 0);
   body.add(legL, legR);
+
+  if (opts.hasSkates) {
+    const bootMat = lib.toon(0xfafafa);
+    const bladeMat = lib.toon(0xcfd8dc);
+    [legL, legR].forEach((leg) => {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.028, 0.054), bootMat);
+      boot.position.set(0, -0.095, 0.008);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.014, 0.072), bladeMat);
+      blade.position.set(0, -0.114, 0.01);
+      leg.add(boot, blade);
+    });
+  }
 
   // Torso (~0.11 high)
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.11, 0.052), shirtMat);
@@ -133,6 +149,8 @@ function buildThemedCharacter(
   body.add(head);
 
   // Distinctive cultural/resort headwear (skip on swimmers so they keep pool silhouette)
+  const summerHat = new THREE.Group();
+  body.add(summerHat);
   if (!opts.swimwear) {
     switch (palette.hatStyle) {
       case 'turban': {
@@ -141,7 +159,7 @@ function buildThemedCharacter(
         turb.position.y = 0.285;
         const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(0.015, 0), accentMat);
         jewel.position.set(0, 0.295, 0.054);
-        body.add(turb, jewel);
+        summerHat.add(turb, jewel);
         break;
       }
       case 'safari': {
@@ -149,14 +167,14 @@ function buildThemedCharacter(
         brim.position.y = 0.282;
         const dome = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), hatMat);
         dome.position.y = 0.286;
-        body.add(brim, dome);
+        summerHat.add(brim, dome);
         break;
       }
       case 'beret': {
         const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.042, 0.024, 10), hatMat);
         beret.position.set(0.01, 0.292, 0);
         beret.rotation.z = -0.24;
-        body.add(beret);
+        summerHat.add(beret);
         break;
       }
       case 'tophat': {
@@ -166,7 +184,7 @@ function buildThemedCharacter(
         crown.position.y = 0.322;
         const band = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.014, 10), accentMat);
         band.position.y = 0.298;
-        body.add(brim, crown, band);
+        summerHat.add(brim, crown, band);
         break;
       }
       case 'sunhat':
@@ -177,7 +195,7 @@ function buildThemedCharacter(
         dome.position.y = 0.30;
         const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.048, 0.01, 10), accentMat);
         ribbon.position.y = 0.292;
-        body.add(brim, dome, ribbon);
+        summerHat.add(brim, dome, ribbon);
         break;
       }
       case 'bun': {
@@ -188,7 +206,7 @@ function buildThemedCharacter(
         const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.075, 4), accentMat);
         pin.rotation.z = 0.7;
         pin.position.set(0, 0.305, -0.02);
-        body.add(hair, bun, pin);
+        summerHat.add(hair, bun, pin);
         break;
       }
       case 'visor': {
@@ -196,13 +214,71 @@ function buildThemedCharacter(
         cap.position.y = 0.284;
         const peak = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.009, 0.045), accentMat);
         peak.position.set(0, 0.28, 0.048);
-        body.add(cap, peak);
+        summerHat.add(cap, peak);
         break;
       }
     }
   }
 
-  return { root, body, armL, armR, legL, legR };
+  // Cozy Winter Wardrobe (heavy puffy coat, thick sleeves, knit scarf + knit pom-pom beanie)
+  const winterGear = new THREE.Group();
+  const cIdx = (opts.coatIdx ?? palette.shirt) % WINTER_COAT_COLORS.length;
+  const coatMat = lib.toon(WINTER_COAT_COLORS[cIdx]);
+  const scarfMat = lib.toon(WINTER_SCARF_COLORS[cIdx]);
+  const furMat = lib.toon(0xfafafa);
+
+  // Heavy puffy winter parka wrapping torso + warm collar
+  const coat = new THREE.Mesh(new THREE.BoxGeometry(0.114, 0.124, 0.074), coatMat);
+  coat.position.y = 0.155;
+  coat.castShadow = true;
+  const furCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.060, 0.022, 10), furMat);
+  furCollar.position.y = 0.214;
+
+  // Knit wool scarf wrapped around neck + trailing front flap
+  const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.014, 6, 12), scarfMat);
+  scarfRing.rotation.x = Math.PI / 2;
+  scarfRing.position.y = 0.222;
+  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.074, 0.015), scarfMat);
+  scarfTail.position.set(0.016, 0.180, 0.045);
+  scarfTail.rotation.z = -0.14;
+
+  // Knit winter beanie + white cuff brim + fluffy pom-pom
+  const beanieCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.049, 0.052, 0.022, 10), scarfMat);
+  beanieCuff.position.y = 0.284;
+  const beanieDome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.047, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    coatMat
+  );
+  beanieDome.position.y = 0.286;
+  const pompom = new THREE.Mesh(new THREE.SphereGeometry(0.020, 7, 7), furMat);
+  pompom.position.y = 0.338;
+
+  winterGear.add(coat, furCollar, scarfRing, scarfTail, beanieCuff, beanieDome, pompom);
+  winterGear.visible = false;
+  body.add(winterGear);
+
+  // Puffy winter coat sleeves attached to arm pivots so they swing with arms!
+  const sleeveGeo = new THREE.BoxGeometry(0.040, 0.088, 0.040);
+  sleeveGeo.translate(0, -0.040, 0);
+  const sleeveL = new THREE.Mesh(sleeveGeo, coatMat);
+  const sleeveR = new THREE.Mesh(sleeveGeo, coatMat);
+  sleeveL.visible = false;
+  sleeveR.visible = false;
+  armL.add(sleeveL);
+  armR.add(sleeveR);
+
+  let currentWinter = false;
+  const setWinter = (on: boolean) => {
+    if (opts.swimwear) return;
+    if (on === currentWinter && winterGear.visible === on) return;
+    currentWinter = on;
+    summerHat.visible = !on;
+    winterGear.visible = on;
+    sleeveL.visible = on;
+    sleeveR.visible = on;
+  };
+
+  return { root, body, armL, armR, legL, legR, setWinter };
 }
 
 /**
@@ -230,7 +306,8 @@ export function createHotelLivingGroup(
   const ec = NW(ETOILE_CENTER_UV[0], ETOILE_CENTER_UV[1]);
   const boomBend = NW(BOOMERANG_SPINE_UV[1][0], BOOMERANG_SPINE_UV[1][1]);
 
-  const updaters: ((dt: number, elapsed: number) => void)[] = [];
+  const updaters: ((dt: number, elapsed: number, winterWeight: number, celebrate: boolean) => void)[] = [];
+  const seasonalCharacters: CharacterRig[] = [];
 
   // 1) Courtyard Strollers & Hotel Door-Goers (active as soon as any unit is built)
   const builtDoors: THREE.Vector3[] = [];
@@ -270,9 +347,10 @@ export function createHotelLivingGroup(
   const walkerCount = Math.min(3, Math.max(2, nb));
   for (let w = 0; w < walkerCount; w++) {
     const pal = palettes[w % palettes.length];
-    const rig = buildThemedCharacter(lib, pal);
+    const rig = buildThemedCharacter(lib, pal, { coatIdx: w + hid.length });
     rig.root.scale.setScalar(1.02);
     group.add(rig.root);
+    seasonalCharacters.push(rig);
 
     const doorPt = builtDoors[w % builtDoors.length] ?? courtyardCenter;
     const midPt = new THREE.Vector3(
@@ -287,7 +365,21 @@ export function createHotelLivingGroup(
     const speed = 0.24 + w * 0.04;
     const phase = w * 1.9 + hid.length * 0.43;
 
-    updaters.push((_dt, elapsed) => {
+    updaters.push((_dt, elapsed, _winterWeight, celebrate) => {
+      if (celebrate) {
+        // Crowd cheers outside, hops happily & waves both arms overhead!
+        rig.root.visible = true;
+        rig.root.position.copy(midPt);
+        rig.root.rotation.y = Math.sin(elapsed * 2.2 + phase) * 0.45;
+        rig.legL.rotation.x = 0;
+        rig.legR.rotation.x = 0;
+        const cheerWave = Math.sin(elapsed * 12 + phase) * 0.36;
+        rig.armL.rotation.x = -2.65 + cheerWave;
+        rig.armR.rotation.x = -2.65 - cheerWave;
+        rig.body.position.y = Math.abs(Math.sin(elapsed * 8.5 + phase)) * 0.085;
+        return;
+      }
+
       // Triangle wave from doorway -> courtyard -> sign/doorway, pausing inside doorway at u < 0.1
       const raw = ((elapsed * speed + phase) % 2 + 2) % 2;
       const ping = raw <= 1 ? raw : 2 - raw; // 0..1..0
@@ -336,9 +428,10 @@ export function createHotelLivingGroup(
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
 
-    const p1 = buildThemedCharacter(lib, palettes[0], { hasRacket: true });
-    const p2 = buildThemedCharacter(lib, palettes[1 % palettes.length], { hasRacket: true });
+    const p1 = buildThemedCharacter(lib, palettes[0], { hasRacket: true, coatIdx: hid.length + 2 });
+    const p2 = buildThemedCharacter(lib, palettes[1 % palettes.length], { hasRacket: true, coatIdx: hid.length + 3 });
     group.add(p1.root, p2.root);
+    seasonalCharacters.push(p1, p2);
 
     const ballMat = lib.toon(0xd4ff00, { emissive: 0xaeea00, emissiveIntensity: 0.25 });
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 7), ballMat);
@@ -422,7 +515,15 @@ export function createHotelLivingGroup(
     const swimRz = Math.min(poolW, poolD) * 0.18;
     const sPhase = hid.length * 1.3;
 
-    updaters.push((_dt, elapsed) => {
+    updaters.push((_dt, elapsed, winterWeight) => {
+      const frozen = winterWeight > 0.35;
+      if (frozen) {
+        swimmer.root.visible = false;
+        swimRing.visible = false;
+        return;
+      }
+      swimmer.root.visible = true;
+      swimRing.visible = true;
       const a = elapsed * 0.9 + sPhase;
       const lx = Math.cos(a) * swimRx * 0.55;
       const lz = Math.sin(a) * swimRz + poolD * 0.08;
@@ -438,6 +539,66 @@ export function createHotelLivingGroup(
       swimRing.position.set(wx, 0.032, wz);
       swimRing.scale.setScalar(0.75 + ringPulse * 1.15);
       (swimRing.material as THREE.MeshToonMaterial).opacity = (1 - ringPulse) * 0.55;
+    });
+
+    // 2bb. Winter Ice Skaters gliding across the frozen pool skating rink!
+    const skater1 = buildThemedCharacter(lib, palettes[0], { hasSkates: true, coatIdx: hid.length });
+    const skater2 = buildThemedCharacter(lib, palettes[1 % palettes.length], { hasSkates: true, coatIdx: hid.length + 1 });
+    skater1.setWinter(true);
+    skater2.setWinter(true);
+    skater1.root.scale.setScalar(1.0);
+    skater2.root.scale.setScalar(0.98);
+    skater1.root.visible = false;
+    skater2.root.visible = false;
+    group.add(skater1.root, skater2.root);
+
+    const skateRx = Math.max(0.24, poolW * 0.28);
+    const skateRz = Math.max(0.24, poolD * 0.28);
+    updaters.push((_dt, elapsed, winterWeight) => {
+      const frozen = winterWeight > 0.35;
+      skater1.root.visible = frozen;
+      skater2.root.visible = frozen;
+      if (!frozen) return;
+
+      // Skater 1: graceful wide figure-oval around rink
+      const a1 = elapsed * 1.15 + sPhase;
+      const lx1 = Math.cos(a1) * skateRx;
+      const lz1 = Math.sin(a1) * skateRz;
+      const vx1 = -Math.sin(a1) * skateRx;
+      const vz1 = Math.cos(a1) * skateRz;
+      const wx1 = poolWorld.x + lx1 * cosP + lz1 * sinP;
+      const wz1 = poolWorld.z - lx1 * sinP + lz1 * cosP;
+      const wvx1 = vx1 * cosP + vz1 * sinP;
+      const wvz1 = -vx1 * sinP + vz1 * cosP;
+      skater1.root.position.set(wx1, 0.038, wz1);
+      skater1.root.rotation.y = Math.atan2(wvx1, wvz1);
+      skater1.body.rotation.z = -0.14; // leaning smoothly into the skating curve
+      const glide1 = Math.sin(elapsed * 3.8 + sPhase);
+      skater1.legL.rotation.x = glide1 * 0.45;
+      skater1.legR.rotation.x = -glide1 * 0.45;
+      skater1.armL.rotation.x = -glide1 * 0.55;
+      skater1.armR.rotation.x = glide1 * 0.55;
+
+      // Skater 2: counter-gliding infinity loop + periodic pirouette spin
+      const a2 = -elapsed * 1.35 + sPhase * 1.7 + 1.8;
+      const lx2 = Math.sin(a2) * skateRx * 0.72;
+      const lz2 = Math.sin(a2 * 2) * skateRz * 0.48;
+      const vx2 = Math.cos(a2) * skateRx * 0.72;
+      const vz2 = 2 * Math.cos(a2 * 2) * skateRz * 0.48;
+      const wx2 = poolWorld.x + lx2 * cosP + lz2 * sinP;
+      const wz2 = poolWorld.z - lx2 * sinP + lz2 * cosP;
+      const wvx2 = vx2 * cosP + vz2 * sinP;
+      const wvz2 = -vx2 * sinP + vz2 * cosP;
+      skater2.root.position.set(wx2, 0.038, wz2);
+      const spinPhase = (elapsed * 0.25) % 1;
+      const pirouette = spinPhase > 0.78 ? ((spinPhase - 0.78) / 0.22) * Math.PI * 4 : 0;
+      skater2.root.rotation.y = Math.atan2(-wvx2, -wvz2) + pirouette;
+      skater2.body.rotation.z = 0.12;
+      const glide2 = Math.cos(elapsed * 4.1 + sPhase);
+      skater2.legL.rotation.x = glide2 * 0.42;
+      skater2.legR.rotation.x = -glide2 * 0.42;
+      skater2.armL.rotation.z = pirouette > 0 ? 0.65 : 0.15;
+      skater2.armR.rotation.z = pirouette > 0 ? -0.65 : -0.15;
     });
 
     // 2c. Springboard Diver leaping from board tip into the pool with splash ring!
@@ -457,7 +618,12 @@ export function createHotelLivingGroup(
     const entryZ = poolD * 0.05;
     const divePhase = hid.length * 0.67;
 
-    updaters.push((_dt, elapsed) => {
+    updaters.push((_dt, elapsed, winterWeight) => {
+      if (winterWeight > 0.35) {
+        diver.root.visible = false;
+        splashRing.visible = false;
+        return;
+      }
       const p = ((elapsed * 0.19 + divePhase) % 1 + 1) % 1; // ~5.2s cycle
       let lz = boardStartZ;
       let ly = 0.085;
@@ -529,9 +695,13 @@ export function createHotelLivingGroup(
 
   return {
     group,
-    update: (dt: number, elapsed: number) => {
+    update: (dt: number, elapsed: number, winterWeight = 0, celebrate = false) => {
+      const wearWinter = winterWeight > 0.25;
+      for (let i = 0; i < seasonalCharacters.length; i++) {
+        seasonalCharacters[i].setWinter(wearWinter);
+      }
       for (let i = 0; i < updaters.length; i++) {
-        updaters[i](dt, elapsed);
+        updaters[i](dt, elapsed, winterWeight, celebrate);
       }
     },
   };

@@ -50,6 +50,19 @@ export interface AnimatedFountain {
   phase: number;
 }
 
+export interface AnimatedSnowCap {
+  mesh: THREE.Object3D;
+  mode: 'scaleY' | 'scaleAll' | 'fade';
+  mat?: THREE.MeshToonMaterial;
+  maxOpacity?: number;
+}
+
+export interface FrozenPoolEntry {
+  iceMesh: THREE.Mesh;
+  iceMat: THREE.MeshToonMaterial;
+  waterMesh: THREE.Mesh;
+}
+
 export interface AnimatedPropsRegistry {
   flags: AnimatedFlag[];
   birds: AnimatedBird[];
@@ -57,6 +70,8 @@ export interface AnimatedPropsRegistry {
   trees: { crown: THREE.Object3D; phase: number }[];
   constructions: ConstructionFx[];
   fountains: AnimatedFountain[];
+  snowCaps: AnimatedSnowCap[];
+  iceRinks: FrozenPoolEntry[];
 }
 
 export class HotelModelBuilder {
@@ -103,7 +118,32 @@ export class HotelModelBuilder {
     return [sideMat, sideMat, capMat, capMat, sideMat, sideMat];
   }
 
-  private createHippedRoof(w: number, h: number, d: number, color: number, rounded = false): THREE.Group {
+  private registerSnowCap(
+    mesh: THREE.Object3D,
+    registry: AnimatedPropsRegistry,
+    mode: 'scaleY' | 'scaleAll' | 'fade' = 'scaleY',
+    mat?: THREE.MeshToonMaterial,
+    maxOpacity = 0.78
+  ): void {
+    if (mode === 'scaleY') {
+      mesh.scale.y = 0.001;
+    } else if (mode === 'scaleAll') {
+      mesh.scale.setScalar(0.001);
+    } else if (mat) {
+      mat.opacity = 0;
+    }
+    mesh.visible = false;
+    registry.snowCaps.push({ mesh, mode, mat, maxOpacity });
+  }
+
+  private createHippedRoof(
+    w: number,
+    h: number,
+    d: number,
+    color: number,
+    rounded = false,
+    registry?: AnimatedPropsRegistry
+  ): THREE.Group {
     const g = new THREE.Group();
     const mat = this.lib.toon(color);
     // Construct true hipped frustum (4-sided chamfered rectangular pyramid, NEVER skewed cone)
@@ -112,29 +152,36 @@ export class HotelModelBuilder {
     const rw = Math.max(0.18, hw - hd * 0.65);
     const rd = 0.08;
 
-    const vertices = new Float32Array([
-      // bottom: (-hw,0,hd), (hw,0,hd), (hw,0,-hd), (-hw,0,-hd)
-      // top ridge: (-rw,h,rd), (rw,h,rd), (rw,h,-rd), (-rw,h,-rd)
-      // Front face
-      -hw, 0, hd,   hw, 0, hd,   rw, h, rd,
-      -hw, 0, hd,   rw, h, rd,  -rw, h, rd,
-      // Back face
-       hw, 0,-hd,  -hw, 0,-hd,  -rw, h,-rd,
-       hw, 0,-hd,  -rw, h,-rd,   rw, h,-rd,
-      // Left hip
-      -hw, 0,-hd,  -hw, 0, hd,  -rw, h, rd,
-      -hw, 0,-hd,  -rw, h, rd,  -rw, h,-rd,
-      // Right hip
-       hw, 0, hd,   hw, 0,-hd,   rw, h,-rd,
-       hw, 0, hd,   rw, h,-rd,   rw, h, rd,
-      // Top ridge cap
-      -rw, h, rd,   rw, h, rd,   rw, h,-rd,
-      -rw, h, rd,   rw, h,-rd,  -rw, h,-rd,
-    ]);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, mat);
+    const makePrism = (padW: number, padH: number, ridgeYPad = 0) => {
+      const bHw = hw + padW;
+      const bHd = hd + padW;
+      const tRw = rw + padW * 0.5;
+      const tRd = rd + padW * 0.4;
+      const topY = h + padH;
+      const vertices = new Float32Array([
+        // Front face
+        -bHw, ridgeYPad, bHd,   bHw, ridgeYPad, bHd,   tRw, topY, tRd,
+        -bHw, ridgeYPad, bHd,   tRw, topY, tRd,  -tRw, topY, tRd,
+        // Back face
+         bHw, ridgeYPad,-bHd,  -bHw, ridgeYPad,-bHd,  -tRw, topY,-tRd,
+         bHw, ridgeYPad,-bHd,  -tRw, topY,-tRd,   tRw, topY,-tRd,
+        // Left hip
+        -bHw, ridgeYPad,-bHd,  -bHw, ridgeYPad, bHd,  -tRw, topY, tRd,
+        -bHw, ridgeYPad,-bHd,  -tRw, topY, tRd,  -tRw, topY,-tRd,
+        // Right hip
+         bHw, ridgeYPad, bHd,   bHw, ridgeYPad,-bHd,   tRw, topY,-tRd,
+         bHw, ridgeYPad, bHd,   tRw, topY,-tRd,   tRw, topY, tRd,
+        // Top ridge cap
+        -tRw, topY, tRd,   tRw, topY, tRd,   tRw, topY,-tRd,
+        -tRw, topY, tRd,   tRw, topY,-tRd,  -tRw, topY,-tRd,
+      ]);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    const mesh = new THREE.Mesh(makePrism(0, 0), mat);
     mesh.castShadow = true;
     this.lib.addEdges(mesh, 22);
     g.add(mesh);
@@ -146,6 +193,13 @@ export class HotelModelBuilder {
       rim.castShadow = true;
       this.lib.addEdges(rim, 26);
       g.add(rim);
+    }
+
+    if (registry) {
+      const snowMat = this.lib.toon(0xf5faff);
+      const snowRoof = new THREE.Mesh(makePrism(0.03, 0.045, 0.04), snowMat);
+      g.add(snowRoof);
+      this.registerSnowCap(snowRoof, registry, 'scaleY');
     }
     return g;
   }
@@ -403,6 +457,17 @@ export class HotelModelBuilder {
         // Small black penthouse mechanical block on top
         this.box(root, 0.56, 0.22, 0.34, darkCharcoal, 0, crownY + 0.83, -0.45);
 
+        // Winter snow slab across hexagonal Fujiyama roof & penthouse
+        const fSnowMat = this.lib.toon(0xf5faff);
+        const fRoofSnow = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.13, r + 0.13, 0.055, 6), fSnowMat);
+        fRoofSnow.position.y = crownY + 0.745;
+        root.add(fRoofSnow);
+        this.registerSnowCap(fRoofSnow, registry, 'scaleY');
+        const fPentSnow = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.05, 0.32), fSnowMat);
+        fPentSnow.position.set(0, crownY + 0.96, -0.45);
+        root.add(fPentSnow);
+        this.registerSnowCap(fPentSnow, registry, 'scaleY');
+
         if (isMain) {
           // Engraved circular Helipad "H" on top of Main tower
           const heli = new THREE.Mesh(
@@ -410,7 +475,7 @@ export class HotelModelBuilder {
             this.lib.toon(0xffffff, { map: this.lib.helipadTex() })
           );
           heli.rotation.x = -Math.PI / 2;
-          heli.position.set(0, crownY + 0.73, 0.15);
+          heli.position.set(0, crownY + 0.778, 0.15);
           root.add(heli);
 
           // Recessed entrance + red FUJIYAMA sign at bottom front
@@ -484,6 +549,22 @@ export class HotelModelBuilder {
             this.box(root, 0.09, 0.46, 0.08, cream, i * 0.28, 1.65, -0.2 + cd / 2 + 0.03, false);
           }
           this.box(root, 0.56, 0.2, 0.36, cream, 0, 2.0, -0.2);
+
+          // Snow caps on Royal lobby crown, penthouse & canopy dome
+          const rSnow = this.lib.toon(0xf5faff);
+          const lSnow = new THREE.Mesh(new THREE.BoxGeometry(cw - 0.04, 0.065, cd - 0.04), rSnow);
+          lSnow.position.set(0, 1.93, -0.2);
+          const lpSnow = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.055, 0.34), rSnow);
+          lpSnow.position.set(0, 2.13, -0.2);
+          const domeSnow = new THREE.Mesh(
+            new THREE.SphereGeometry(0.326, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.43),
+            rSnow
+          );
+          domeSnow.position.set(0, 0.785, 0.64);
+          root.add(lSnow, lpSnow, domeSnow);
+          this.registerSnowCap(lSnow, registry, 'scaleY');
+          this.registerSnowCap(lpSnow, registry, 'scaleY');
+          this.registerSnowCap(domeSnow, registry, 'scaleAll');
         } else {
           // 3 Tall sky-blue mirrored glass skyscrapers ([1] main center, [0] left, [3] right)
           const w = isMain ? 2.8 : 3.05;
@@ -501,6 +582,14 @@ export class HotelModelBuilder {
             0
           );
           addCreamFlutedCrown(w, d, 0.16 + h, true);
+          const rSnow = this.lib.toon(0xf5faff);
+          const tSnow = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.075, d + 0.12), rSnow);
+          tSnow.position.set(0, 0.16 + h + 0.57, 0);
+          const pSnow = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.06, 0.40), rSnow);
+          pSnow.position.set(0, 0.16 + h + (isMain ? 0.82 : 0.78), 0);
+          root.add(tSnow, pSnow);
+          this.registerSnowCap(tSnow, registry, 'scaleY');
+          this.registerSnowCap(pSnow, registry, 'scaleY');
           if (isMain) {
             // Subtle sky-blue penthouse marker + waving owner flag
             this.box(root, 0.68, 0.06, 0.44, sky, 0, 0.16 + h + 0.77, 0, false);
@@ -572,6 +661,16 @@ export class HotelModelBuilder {
           rib.rotation.z = slopeAng;
           root.add(rib);
         }
+
+        // Angled winter snow sheet resting on the slanted sawtooth roof
+        const pSnow = new THREE.Mesh(
+          new THREE.BoxGeometry(slopeLen * 0.98, 0.075, half * 1.98),
+          this.lib.toon(0xf5faff)
+        );
+        pSnow.position.set(0, 0.16 + h + (lowH + highH) / 2 + 0.11, 0);
+        pSnow.rotation.z = slopeAng;
+        root.add(pSnow);
+        this.registerSnowCap(pSnow, registry, 'scaleY');
 
         if (isMain) {
           this.createFlag(root, 0.72, 0.16 + h + highH - 0.15, -0.72, flagCol, registry, 1.0);
@@ -669,6 +768,22 @@ export class HotelModelBuilder {
         if (isMain) {
           this.createFlag(root, 0, 0.16 + wallH + roof1H + roof2H, 0, flagCol, registry, 1.05);
         }
+
+        // Curved mansard chateau roof snow caps (lower terrace + top mansard roof)
+        const eSnowMat = this.lib.toon(0xf5faff);
+        const eSnowTier1 = new THREE.Mesh(
+          this.createCurvedWingGeo(innerR - 0.08, outerR + 0.08, arcSpan + 0.03, 0.06, 16),
+          eSnowMat
+        );
+        eSnowTier1.position.y = 0.16 + wallH + roof1H;
+        const eSnowTier2 = new THREE.Mesh(
+          this.createCurvedWingGeo(innerR + 0.27, outerR - 0.27, arcSpan - 0.03, 0.065, 16),
+          eSnowMat
+        );
+        eSnowTier2.position.y = 0.16 + wallH + roof1H + roof2H;
+        root.add(eSnowTier1, eSnowTier2);
+        this.registerSnowCap(eSnowTier1, registry, 'scaleY');
+        this.registerSnowCap(eSnowTier2, registry, 'scaleY');
         break;
       }
 
@@ -701,6 +816,7 @@ export class HotelModelBuilder {
         });
         const chevronMats = [cream, wallMat];
 
+        const bSnowMat = this.lib.toon(0xf5faff);
         // Build left wing, right wing, and central chamfered rotunda bay aligned EXACTLY to spine!
         const buildWing = (len: number, ang: number) => {
           const wGroup = new THREE.Group();
@@ -713,6 +829,14 @@ export class HotelModelBuilder {
           this.box(wGroup, len + 0.2, 0.14, thick + 0.2, cream, len / 2, 0.16 + wallH + 0.07, 0);
           // Rooftop molded HVAC boxes (Boomerang_f613787d.jpg)
           this.box(wGroup, len * 0.42, 0.16, 0.44, cream, len * 0.58, 0.16 + wallH + 0.2, 0);
+
+          const wRoofSnow = new THREE.Mesh(new THREE.BoxGeometry(len + 0.18, 0.065, thick + 0.18), bSnowMat);
+          wRoofSnow.position.set(len / 2, 0.16 + wallH + 0.17, 0);
+          const wHvacSnow = new THREE.Mesh(new THREE.BoxGeometry(len * 0.40, 0.055, 0.42), bSnowMat);
+          wHvacSnow.position.set(len * 0.58, 0.16 + wallH + 0.305, 0);
+          wGroup.add(wRoofSnow, wHvacSnow);
+          this.registerSnowCap(wRoofSnow, registry, 'scaleY');
+          this.registerSnowCap(wHvacSnow, registry, 'scaleY');
           return wGroup;
         };
 
@@ -720,7 +844,6 @@ export class HotelModelBuilder {
         root.add(buildWing(lenR, angR));
 
         // Central corner hub bridging both wings seamlessly + circular elevator drum
-        const bisector = (angL + angR) / 2;
         const hub = new THREE.Mesh(
           new THREE.CylinderGeometry(thick * 0.62, thick * 0.62, wallH, 12),
           chevronMats[1]
@@ -745,6 +868,14 @@ export class HotelModelBuilder {
         elevDrum.castShadow = true;
         this.lib.addEdges(elevDrum, 24);
         root.add(elevDrum);
+
+        const hubSnow = new THREE.Mesh(new THREE.CylinderGeometry(thick * 0.70, thick * 0.70, 0.065, 12), bSnowMat);
+        hubSnow.position.y = 0.16 + wallH + 0.17;
+        const drumSnow = new THREE.Mesh(new THREE.CylinderGeometry(0.53, 0.53, 0.055, 18), bSnowMat);
+        drumSnow.position.y = 0.16 + wallH + 0.49;
+        root.add(hubSnow, drumSnow);
+        this.registerSnowCap(hubSnow, registry, 'scaleY');
+        this.registerSnowCap(drumSnow, registry, 'scaleY');
 
         // Front entrance steps & green BOOMERANG awning facing NW (inner concave angle toward track)
         const frontDir = new THREE.Vector2(
@@ -813,6 +944,20 @@ export class HotelModelBuilder {
           this.lib.addHullOutline(dome, 1.03);
           root.add(dome);
 
+          // Snow dusting on Taj Mahal main cornice roof & bulbous dome top
+          const tajSnowMat = this.lib.toon(0xf5faff);
+          const mRoofSnow = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.065, d + 0.08), tajSnowMat);
+          mRoofSnow.position.y = 1.87;
+          const domeSnow = new THREE.Mesh(
+            new THREE.SphereGeometry(0.85, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.44),
+            tajSnowMat
+          );
+          domeSnow.scale.set(1.02, 0.92, 1.02);
+          domeSnow.position.y = 2.86;
+          root.add(mRoofSnow, domeSnow);
+          this.registerSnowCap(mRoofSnow, registry, 'scaleY');
+          this.registerSnowCap(domeSnow, registry, 'scaleAll');
+
           this.createFlag(root, -w / 2 - 0.1, 0.2, d / 2 + 0.12, flagCol, registry, 1.1);
         } else {
           // Side Annex Wing [0] & [2] matching Taj_Mahal-Annexe_1-2webp_b68be153.jpg!
@@ -854,6 +999,21 @@ export class HotelModelBuilder {
           dome.castShadow = true;
           this.lib.addHullOutline(dome, 1.03);
           root.add(dome);
+
+          const tajSnowMat = this.lib.toon(0xf5faff);
+          const wSnow = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.06, d + 0.16), tajSnowMat);
+          wSnow.position.y = 1.81;
+          const pSnow = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 0.54), tajSnowMat);
+          pSnow.position.set(0, 1.48, d / 2 + 0.26);
+          const dSnow = new THREE.Mesh(
+            new THREE.SphereGeometry(0.54, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.44),
+            tajSnowMat
+          );
+          dSnow.position.set(0, 2.52, -0.42);
+          root.add(wSnow, pSnow, dSnow);
+          this.registerSnowCap(wSnow, registry, 'scaleY');
+          this.registerSnowCap(pSnow, registry, 'scaleY');
+          this.registerSnowCap(dSnow, registry, 'scaleAll');
         }
         break;
       }
@@ -921,8 +1081,8 @@ export class HotelModelBuilder {
           0
         );
 
-        // Dark brown hipped shingle roof (ZERO deformed cones!)
-        const roof = this.createHippedRoof(w + 0.25, isMain ? 0.95 : 0.78, d + 0.22, 0x472a19, true);
+        // Dark brown hipped shingle roof + seasonal roof snow cap
+        const roof = this.createHippedRoof(w + 0.25, isMain ? 0.95 : 0.78, d + 0.22, 0x472a19, true, registry);
         roof.position.y = stiltH + 0.16 + wallH;
         root.add(roof);
 
@@ -965,7 +1125,7 @@ export class HotelModelBuilder {
           0
         );
 
-        const roof = this.createHippedRoof(w + 0.24, isMain ? 0.92 : 0.8, d + 0.22, 0x4a2f1d, false);
+        const roof = this.createHippedRoof(w + 0.24, isMain ? 0.92 : 0.8, d + 0.22, 0x4a2f1d, false, registry);
         roof.position.y = stiltH + 0.16 + wallH;
         root.add(roof);
 
@@ -1048,6 +1208,20 @@ export class HotelModelBuilder {
     this.lib.addEdges(plaque, 28);
     g.add(plaque);
 
+    // Winter snow blanket gently covering the leisure lawn without burying pool/tennis lines
+    const lawnSnowGeo = new THREE.ShapeGeometry(shape);
+    lawnSnowGeo.rotateX(-Math.PI / 2);
+    const lawnSnowMat = this.lib.toon(0xf4f9ff, {
+      transparent: true,
+      opacity: 0,
+    });
+    lawnSnowMat.depthWrite = false;
+    const lawnSnowMesh = new THREE.Mesh(lawnSnowGeo, lawnSnowMat);
+    lawnSnowMesh.position.y = 0.015;
+    lawnSnowMesh.renderOrder = 1;
+    g.add(lawnSnowMesh);
+    this.registerSnowCap(lawnSnowMesh, registry, 'fade', lawnSnowMat, 0.72);
+
     // Animated shimmering water pool with distinct 3D coping rim + shape (round, oval, kidney, rect)
     const poolWorld = NW(layout.pool.u, layout.pool.v);
     const poolX = poolWorld.x - cx;
@@ -1098,6 +1272,12 @@ export class HotelModelBuilder {
       copingMesh.position.set(poolX, 0.028, poolZ);
     } else if (layout.pool.shape === 'kidney') {
       waterGeo = new THREE.ShapeGeometry(createKidneyShape(poolW, poolD), 18);
+      const kPos = waterGeo.attributes.position as THREE.BufferAttribute;
+      const kUv = waterGeo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < kPos.count; i++) {
+        kUv.setXY(i, kPos.getX(i) / poolW + 0.5, kPos.getY(i) / poolD + 0.5);
+      }
+      kUv.needsUpdate = true;
       copingMesh = new THREE.Mesh(
         new THREE.ShapeGeometry(createKidneyShape(poolW + 0.24, poolD + 0.24), 18),
         copingMat
@@ -1137,6 +1317,23 @@ export class HotelModelBuilder {
     water.rotation.z = -layout.pool.ang;
     water.position.set(poolX, 0.025, poolZ);
     g.add(water);
+
+    // Winter ice-rink sheet freezing over the pool water
+    const iceMat = this.lib.toon(0xffffff, {
+      map: this.lib.iceRinkTex(),
+      emissive: 0xbfefff,
+      emissiveIntensity: 0.14,
+      transparent: true,
+      opacity: 0,
+    });
+    const iceMesh = new THREE.Mesh(waterGeo, iceMat);
+    iceMesh.rotation.x = -Math.PI / 2;
+    iceMesh.rotation.z = -layout.pool.ang;
+    iceMesh.position.set(poolX, 0.027, poolZ);
+    iceMesh.renderOrder = 2;
+    iceMesh.visible = false;
+    g.add(iceMesh);
+    registry.iceRinks.push({ iceMesh, iceMat, waterMesh: water });
 
     // Mini 3D diving board + chrome ladder positioned on opposite ends of the pool
     const popProps: THREE.Object3D[] = [];
@@ -1211,7 +1408,11 @@ export class HotelModelBuilder {
       canopy.rotation.x = 0.22;
       canopy.castShadow = true;
       this.lib.addEdges(canopy, 25);
-      cab.add(canopy);
+      const cabSnow = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.03, 0.45), this.lib.toon(0xf5faff));
+      cabSnow.position.set(0, 0.468, 0.03);
+      cabSnow.rotation.x = 0.22;
+      cab.add(canopy, cabSnow);
+      this.registerSnowCap(cabSnow, registry, 'scaleY');
       g.add(cab);
       popProps.push(cab);
 
@@ -1292,6 +1493,13 @@ export class HotelModelBuilder {
       canopy.castShadow = true;
       this.lib.addEdges(canopy, 28);
 
+      const canopySnow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.285, 0.145, 12),
+        this.lib.toon(0xf5faff)
+      );
+      canopySnow.position.set(0, 0.478, 0);
+      this.registerSnowCap(canopySnow, registry, 'scaleAll');
+
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), whiteMat);
       finial.position.set(0, 0.545, 0);
 
@@ -1300,7 +1508,7 @@ export class HotelModelBuilder {
       ped.position.set(0, 0.05, 0);
       const table = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.028, 12), whiteMat);
       table.position.set(0, 0.115, 0);
-      pGroup.add(pole, canopy, finial, ped, table);
+      pGroup.add(pole, canopy, canopySnow, finial, ped, table);
 
       for (let c = 0; c < 3; c++) {
         const a = (c / 3) * Math.PI * 2 + idx * 0.7;
@@ -1425,7 +1633,8 @@ export class HotelModelBuilder {
     x: number,
     z: number,
     angleY: number,
-    ownerColor: number | null
+    ownerColor: number | null,
+    registry?: AnimatedPropsRegistry
   ): THREE.Group {
     const g = new THREE.Group();
     const cream = this.lib.toon(0xfaf0d7);
@@ -1441,6 +1650,14 @@ export class HotelModelBuilder {
     roof.castShadow = true;
     this.lib.addEdges(roof, 20);
     g.add(roof);
+
+    if (registry) {
+      const gateSnow = new THREE.Mesh(new THREE.ConeGeometry(0.315, 0.16, 4), this.lib.toon(0xf5faff));
+      gateSnow.rotation.y = Math.PI / 4;
+      gateSnow.position.set(-0.14, 0.585, -0.22);
+      g.add(gateSnow);
+      this.registerSnowCap(gateSnow, registry, 'scaleAll');
+    }
 
     this.box(g, 0.08, 0.07, 0.62, barrierMat, 0.14, 0.26, 0.12);
     this.box(g, 0.085, 0.075, 0.16, stripeMat, 0.14, 0.26, 0.12, false);
