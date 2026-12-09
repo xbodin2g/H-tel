@@ -81,7 +81,11 @@ export class HotelScene3D {
     poolTex: null,
     trees: [],
     constructions: [],
+    fountains: [],
   };
+  private clouds: { group: THREE.Group; speed: number; baseY: number; phase: number }[] = [];
+  private cloudMat: THREE.MeshToonMaterial | null = null;
+  private windmillHub: THREE.Group | null = null;
 
   private cal!: BoardCalibration;
   private curve!: THREE.CatmullRomCurve3;
@@ -275,6 +279,14 @@ export class HotelScene3D {
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(_colA);
       this.scene.fog.density = 0.0042 + b * 0.0048;
+    }
+
+    if (this.cloudMat) {
+      if (b <= 0.5) {
+        this.cloudMat.color.setHex(0xfafcff).lerp(_colC.setHex(0xffd0b0), b * 2);
+      } else {
+        this.cloudMat.color.setHex(0xffd0b0).lerp(_colC.setHex(0x637fa8), (b - 0.5) * 2);
+      }
     }
   }
 
@@ -591,11 +603,134 @@ export class HotelScene3D {
 
   private buildDecor(): void {
     [
-      [-21.5, -17],
+      [-19.6, -17.6],
       [21.5, -17],
       [-21.5, 17],
       [21.5, 17],
     ].forEach((p) => this.toonTree(p[0], p[1], 1.25));
+
+    // Scenic countryside Windmill (Moulin) with rotating lattice sails on NW corner lawn
+    const moulin = new THREE.Group();
+    const stonePlinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.66, 0.76, 0.24, 8),
+      this.lib.toon(0x90a4ae)
+    );
+    stonePlinth.position.y = 0.12;
+    stonePlinth.castShadow = true;
+    stonePlinth.receiveShadow = true;
+    this.lib.addEdges(stonePlinth, 24);
+
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.64, 1.85, 8),
+      this.lib.toon(0xf3ebd8)
+    );
+    tower.position.y = 0.24 + 0.925;
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    this.lib.addEdges(tower, 24);
+
+    const balcony = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.56, 0.56, 0.08, 8),
+      this.lib.toon(0x8d5b3c)
+    );
+    balcony.position.y = 1.98;
+    this.lib.addEdges(balcony, 24);
+
+    const roofCap = new THREE.Mesh(
+      new THREE.ConeGeometry(0.58, 0.64, 8),
+      this.lib.toon(0xc63d2f)
+    );
+    roofCap.position.y = 2.41;
+    roofCap.castShadow = true;
+    this.lib.addEdges(roofCap, 22);
+
+    const mDoor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.46, 0.12),
+      this.lib.toon(0x5d4037)
+    );
+    mDoor.position.set(0.32, 0.47, 0.48);
+    mDoor.rotation.y = 0.56;
+
+    const mWin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.24, 0.1),
+      this.lib.toon(0xffe082, {
+        emissive: 0xffd54f,
+        emissiveIntensity: 0.18,
+        isWindowLit: true,
+      })
+    );
+    mWin.position.set(0.26, 1.38, 0.42);
+    mWin.rotation.y = 0.56;
+
+    // Rotating 4-blade timber & canvas lattice sail hub facing inward toward board center
+    const hubMount = new THREE.Group();
+    hubMount.position.set(0.32, 1.88, 0.36);
+    hubMount.rotation.y = 0.72;
+    const axle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 0.26, 8),
+      this.lib.toon(0x5d4037)
+    );
+    axle.rotation.x = Math.PI / 2;
+    hubMount.add(axle);
+
+    const sailsHub = new THREE.Group();
+    sailsHub.position.z = 0.12;
+    const sparMat = this.lib.toon(0x6d4c41);
+    const sailMat = this.lib.toon(0xfaf5e8, { side: THREE.DoubleSide });
+    for (let s = 0; s < 4; s++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (s * Math.PI) / 2;
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.35, 0.04), sparMat);
+      spar.position.y = 0.68;
+      spar.castShadow = true;
+      const canvasSail = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.98, 0.015), sailMat);
+      canvasSail.position.set(0.14, 0.84, 0.01);
+      canvasSail.rotation.y = 0.16;
+      canvasSail.castShadow = true;
+      this.lib.addEdges(canvasSail, 24);
+      arm.add(spar, canvasSail);
+      sailsHub.add(arm);
+    }
+    const hubCap = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), this.lib.toon(0xc63d2f));
+    sailsHub.add(hubCap);
+    hubMount.add(sailsHub);
+    this.windmillHub = sailsHub;
+
+    moulin.add(stonePlinth, tower, balcony, roofCap, mDoor, mWin, hubMount);
+    moulin.position.set(-21.6, -0.04, -16.4);
+    this.scene.add(moulin);
+
+    // Drifting cel-shaded sky clouds overhead
+    this.cloudMat = this.lib.toon(0xfafcff);
+    const cloudConfigs: [number, number, number, number, number][] = [
+      [-24, 21.5, -13, 1.15, 0.42],
+      [-8, 23.0, -4, 1.35, 0.34],
+      [9, 20.8, -15, 1.05, 0.48],
+      [22, 22.4, 3, 1.25, 0.38],
+      [-16, 22.0, 12, 1.18, 0.45],
+      [4, 23.6, 15, 1.30, 0.31],
+      [27, 21.2, -7, 0.98, 0.52],
+    ];
+    cloudConfigs.forEach(([cx, cy, cz, scale, speed], idx) => {
+      const cg = new THREE.Group();
+      const puffs: [number, number, number, number][] = [
+        [0, 0, 0, 1.1],
+        [-0.95, -0.15, 0.18, 0.82],
+        [0.95, -0.12, -0.15, 0.86],
+        [0.32, 0.35, 0.12, 0.78],
+        [-0.38, 0.28, -0.12, 0.72],
+      ];
+      puffs.forEach(([px, py, pz, r]) => {
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), this.cloudMat!);
+        m.position.set(px, py, pz);
+        m.scale.set(1.25, 0.72, 0.95);
+        cg.add(m);
+      });
+      cg.scale.setScalar(scale);
+      cg.position.set(cx, cy, cz);
+      this.scene.add(cg);
+      this.clouds.push({ group: cg, speed, baseY: cy, phase: idx * 1.3 });
+    });
 
     const mw = NW(MAIRIE_N[0], MAIRIE_N[1]);
     const bw = NW(BANQUE_N[0], BANQUE_N[1]);
@@ -699,7 +834,7 @@ export class HotelScene3D {
     banque.position.set(bw.x, -0.02, bw.z);
     this.scene.add(banque);
 
-    // Subtle 3D central fountain sculpture in L'Étoile plaza
+    // Animated central fountain sculpture in L'Étoile plaza
     const ec = NW(ETOILE_CENTER_UV[0], ETOILE_CENTER_UV[1]);
     const fountain = new THREE.Group();
     const fRim = new THREE.Mesh(
@@ -708,6 +843,12 @@ export class HotelScene3D {
     );
     fRim.rotation.x = Math.PI / 2;
     fRim.position.y = 0.06;
+    const fPoolWater = new THREE.Mesh(
+      new THREE.CircleGeometry(1.12, 24),
+      this.lib.toon(0x2d9be0)
+    );
+    fPoolWater.rotation.x = -Math.PI / 2;
+    fPoolWater.position.y = 0.08;
     const fCenter = new THREE.Mesh(
       new THREE.CylinderGeometry(0.16, 0.26, 0.42, 12),
       this.lib.toon(0xf4e8d2)
@@ -718,9 +859,36 @@ export class HotelScene3D {
       this.lib.toon(0x4fc3f7)
     );
     fBasin.position.y = 0.42;
-    fountain.add(fRim, fCenter, fBasin);
+
+    const eJetMat = this.lib.toon(0xc8f0ff, { transparent: true, opacity: 0.88 });
+    const eJet = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.09, 0.36, 10), eJetMat);
+    eJet.position.y = 0.65;
+    const eRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 0.30, 24),
+      this.lib.toon(0xe1f5fe, { side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    );
+    eRing.rotation.x = -Math.PI / 2;
+    eRing.position.y = 0.095;
+
+    const eDroplets: { mesh: THREE.Mesh; angle: number; phase: number }[] = [];
+    for (let d = 0; d < 8; d++) {
+      const drop = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), eJetMat);
+      fountain.add(drop);
+      eDroplets.push({ mesh: drop, angle: (d / 8) * Math.PI * 2, phase: d / 8 });
+    }
+    fountain.add(fRim, fPoolWater, fCenter, fBasin, eJet, eRing);
     fountain.position.set(ec.x, -0.04, ec.z);
     this.scene.add(fountain);
+    this.registry.fountains.push({
+      jet: eJet,
+      ring: eRing,
+      droplets: eDroplets,
+      baseJetY: 0.65,
+      baseRadius: 0.095,
+      sprayHeight: 0.34,
+      sprayRadius: 0.36,
+      phase: 0,
+    });
   }
 
   private buildDice3D(): void {
@@ -847,6 +1015,7 @@ export class HotelScene3D {
       });
       this.registry.birds = this.registry.birds.filter((b) => notInOld(b.root));
       this.registry.trees = this.registry.trees.filter((t) => notInOld(t.crown));
+      this.registry.fountains = this.registry.fountains.filter((f) => notInOld(f.jet));
       this.scene.remove(oldGroup);
     }
 
@@ -1328,12 +1497,12 @@ export class HotelScene3D {
     }
     if (this.mode === 'fp') {
       const g = this.cars[this.activeCarId];
-      const pos = this.carPositions[this.activeCarId] ?? -1;
-      if (g && pos >= 0) {
-        const u = this.frac[pos % this.frac.length];
-        const t = this.curve.getTangent(u);
-        this.cam.position.set(g.position.x + t.x * 4.2, 1.85, g.position.z + t.z * 4.2);
-        this.cam.lookAt(g.position.x - t.x * 4, 0.55, g.position.z - t.z * 4);
+      if (g) {
+        const yaw = -g.rotation.y;
+        const fwdX = Math.cos(yaw);
+        const fwdZ = Math.sin(yaw);
+        this.cam.position.set(g.position.x - fwdX * 4.6, 2.35, g.position.z - fwdZ * 4.6);
+        this.cam.lookAt(g.position.x + fwdX * 4.8, 0.65, g.position.z + fwdZ * 4.8);
         return;
       }
     }
@@ -1355,6 +1524,7 @@ export class HotelScene3D {
     let ly = 0;
     let startDist = 0;
     let startD = 0;
+    let startTopH = 0;
     let lastMid: { x: number; y: number } | null = null;
     const cl = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -1368,6 +1538,7 @@ export class HotelScene3D {
         const [a, b] = [...pts.values()];
         startDist = Math.hypot(a.x - b.x, a.y - b.y);
         startD = this.dist;
+        startTopH = this.topH;
         lastMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       }
     });
@@ -1387,27 +1558,33 @@ export class HotelScene3D {
         this.hgt = cl(this.hgt + dy * 0.09, 2.5, 55);
         this.updCam();
       } else if (pts.size === 1 && this.mode === 'top') {
-        this.tx -= dx * this.topH * 0.0016;
-        this.tz -= dy * this.topH * 0.0016;
+        this.tx = cl(this.tx - dx * this.topH * 0.0016, -22, 22);
+        this.tz = cl(this.tz - dy * this.topH * 0.0016, -20, 20);
         this.updCam();
       } else if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         if (startDist > 0) {
-          if (this.mode === 'top') this.topH = cl(startD * (startDist / Math.max(d, 20)) * 0.4, 6, 62);
-          else this.dist = cl(startD * (startDist / Math.max(d, 20)), 5, 85);
+          const ratio = startDist / Math.max(d, 20);
+          if (this.mode === 'top') this.topH = cl(startTopH * ratio, 6, 62);
+          else this.dist = cl(startD * ratio, 5, 85);
         }
         const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        if (lastMid && this.mode === 'orbit' && !this.autoFollow) {
+        if (lastMid) {
           const mx = mid.x - lastMid.x;
           const my = mid.y - lastMid.y;
-          const s = this.dist * 0.0016;
-          const rx = -Math.sin(this.angle);
-          const rz = -Math.cos(this.angle);
-          const fx = -Math.cos(this.angle);
-          const fz = -Math.sin(this.angle);
-          this.tx = cl(this.tx - (rx * mx + fx * my) * s, -22, 22);
-          this.tz = cl(this.tz - (rz * mx + fz * my) * s, -20, 20);
+          if (this.mode === 'top') {
+            this.tx = cl(this.tx - mx * this.topH * 0.0014, -22, 22);
+            this.tz = cl(this.tz - my * this.topH * 0.0014, -20, 20);
+          } else if (this.mode === 'orbit' && !this.autoFollow) {
+            const s = this.dist * 0.0016;
+            const rx = -Math.sin(this.angle);
+            const rz = -Math.cos(this.angle);
+            const fx = -Math.cos(this.angle);
+            const fz = -Math.sin(this.angle);
+            this.tx = cl(this.tx - (rx * mx + fx * my) * s, -22, 22);
+            this.tz = cl(this.tz - (rz * mx + fz * my) * s, -20, 20);
+          }
         }
         lastMid = mid;
         this.updCam();
@@ -1505,11 +1682,44 @@ export class HotelScene3D {
       b.rightWing.rotation.z = flap;
     }
 
-    // 4. Gentle tree & palm crown sway
+    // 4. Lively tree & palm foliage gust sway
     for (let i = 0; i < this.registry.trees.length; i++) {
       const t = this.registry.trees[i];
-      t.crown.rotation.z = Math.sin(elapsed * 1.4 + t.phase) * 0.045;
-      t.crown.rotation.x = Math.cos(elapsed * 1.1 + t.phase) * 0.03;
+      const gust = Math.sin(elapsed * 2.1 + t.phase) * 0.055 + Math.sin(elapsed * 4.3 + t.phase * 1.7) * 0.022;
+      t.crown.rotation.z = gust;
+      t.crown.rotation.x = Math.cos(elapsed * 1.5 + t.phase) * 0.04;
+    }
+
+    // 4a. Animated plaza fountains (water jet, arching droplets, expanding water ripple ring)
+    for (let i = 0; i < this.registry.fountains.length; i++) {
+      const ft = this.registry.fountains[i];
+      const pulse = 0.85 + 0.3 * Math.sin(elapsed * 5.2 + ft.phase);
+      ft.jet.scale.set(1, pulse, 1);
+      ft.jet.position.y = ft.baseJetY + (pulse - 1) * 0.1;
+
+      const rip = (elapsed * 0.75 + ft.phase) % 1;
+      const rs = 0.65 + rip * 1.95;
+      ft.ring.scale.set(rs, rs, 1);
+
+      for (let d = 0; d < ft.droplets.length; d++) {
+        const dr = ft.droplets[d];
+        const k = (elapsed * 1.15 + dr.phase + ft.phase) % 1;
+        const r = 0.05 + k * ft.sprayRadius;
+        const y = ft.baseJetY + Math.sin(k * Math.PI) * ft.sprayHeight - k * ft.sprayHeight * 0.55;
+        dr.mesh.position.set(Math.cos(dr.angle) * r, Math.max(ft.baseRadius + 0.02, y), Math.sin(dr.angle) * r);
+        dr.mesh.scale.setScalar(1 - k * 0.45);
+      }
+    }
+
+    // 4ab. Rotating countryside windmill & drifting cel-shaded clouds
+    if (this.windmillHub) {
+      this.windmillHub.rotation.z += dt * 0.95;
+    }
+    for (let i = 0; i < this.clouds.length; i++) {
+      const c = this.clouds[i];
+      c.group.position.x += c.speed * dt;
+      if (c.group.position.x > 34) c.group.position.x = -34;
+      c.group.position.y = c.baseY + Math.sin(elapsed * 0.45 + c.phase) * 0.35;
     }
 
     // 4b. Themed miniature characters + sky airplanes & Fujiyama helipad helicopter

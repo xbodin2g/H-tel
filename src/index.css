@@ -52,6 +52,71 @@
   animation: diceRoll 0.55s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes deedPop {
+  0% {
+    opacity: 0;
+    transform: perspective(700px) rotateX(-16deg) scale(0.84) translateY(14px);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(700px) rotateX(3deg) scale(1.03) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(700px) rotateX(0deg) scale(1) translateY(0);
+  }
+}
+
+.animate-deed-pop {
+  animation: deedPop 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes rentCellZoom {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(251, 191, 36, 0);
+  }
+  28% {
+    transform: scale(1.85);
+    box-shadow: 0 0 28px rgba(251, 191, 36, 1);
+  }
+  58% {
+    transform: scale(1.48);
+    box-shadow: 0 0 22px rgba(251, 191, 36, 0.95);
+  }
+  80% {
+    transform: scale(1.62);
+    box-shadow: 0 0 26px rgba(251, 191, 36, 1);
+  }
+  100% {
+    transform: scale(1.45);
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.9);
+  }
+}
+
+.animate-rent-cell-zoom {
+  animation: rentCellZoom 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rentLensZoom {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) translateY(8px);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.12) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-rent-lens {
+  animation: rentLensZoom 0.65s 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

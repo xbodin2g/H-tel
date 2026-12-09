@@ -39,12 +39,24 @@ export interface ConstructionFx {
   duration: number;
 }
 
+export interface AnimatedFountain {
+  jet: THREE.Mesh;
+  ring: THREE.Mesh;
+  droplets: { mesh: THREE.Mesh; angle: number; phase: number }[];
+  baseJetY: number;
+  baseRadius: number;
+  sprayHeight: number;
+  sprayRadius: number;
+  phase: number;
+}
+
 export interface AnimatedPropsRegistry {
   flags: AnimatedFlag[];
   birds: AnimatedBird[];
   poolTex: THREE.CanvasTexture | null;
   trees: { crown: THREE.Object3D; phase: number }[];
   constructions: ConstructionFx[];
+  fountains: AnimatedFountain[];
 }
 
 export class HotelModelBuilder {
@@ -1219,9 +1231,34 @@ export class HotelModelBuilder {
       spout.position.y = 0.42;
       spout.rotation.y = Math.PI / 4;
       this.lib.addEdges(spout, 24);
-      const jet = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), this.lib.toon(0xb3e5fc));
-      jet.position.y = 0.56;
-      fGroup.add(spout, jet);
+
+      const waterCol = this.lib.toon(0xb3e5fc, { transparent: true, opacity: 0.85 });
+      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.052, 0.22, 8), waterCol);
+      jet.position.y = 0.62;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.12, 0.15, 16),
+        this.lib.toon(0xe1f5fe, { side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.205;
+
+      const droplets: { mesh: THREE.Mesh; angle: number; phase: number }[] = [];
+      for (let d = 0; d < 6; d++) {
+        const drop = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), waterCol);
+        fGroup.add(drop);
+        droplets.push({ mesh: drop, angle: (d / 6) * Math.PI * 2, phase: d / 6 });
+      }
+      fGroup.add(spout, jet, ring);
+      registry.fountains.push({
+        jet,
+        ring,
+        droplets,
+        baseJetY: 0.62,
+        baseRadius: 0.205,
+        sprayHeight: 0.24,
+        sprayRadius: 0.21,
+        phase: 0.8,
+      });
       g.add(fGroup);
       popProps.push(fGroup);
     }

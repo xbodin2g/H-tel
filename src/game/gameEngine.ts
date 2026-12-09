@@ -103,6 +103,19 @@ export interface DebtSummaryModal {
   bankrupt: boolean;
 }
 
+export interface RentOverlayState {
+  visible: boolean;
+  hotelId: HotelId;
+  stage: number;
+  nights: number;
+  unit: number;
+  total: number;
+  payerName: string;
+  payerColor: number;
+  ownerName: string;
+  ownerColor: number;
+}
+
 export interface GameSnapshot {
   players: PlayerState[];
   cur: number;
@@ -114,6 +127,7 @@ export interface GameSnapshot {
   slots: Record<HotelId, SlotConfig[]>;
   panel: ActionPanelState | null;
   diceOverlay: DiceOverlayState;
+  rentOverlay: RentOverlayState | null;
   hotelInfo: HotelInfoState | null;
   logs: LogEntry[];
   unreadLogs: number;
@@ -183,6 +197,9 @@ export class GameEngine {
   };
   private hotelInfo: HotelInfoState | null = null;
   private hotelInfoTimer: number | null = null;
+  private rentOverlay: RentOverlayState | null = null;
+  private rentCallback: (() => void) | null = null;
+  private rentTimer: number | null = null;
   private logs: LogEntry[] = [];
   private logSeq = 0;
   private unreadLogs = 0;
@@ -222,6 +239,7 @@ export class GameEngine {
       slots: this.slots,
       panel: this.panel,
       diceOverlay: { ...this.diceOverlay },
+      rentOverlay: this.rentOverlay ? { ...this.rentOverlay } : null,
       hotelInfo: this.hotelInfo
         ? { ...this.hotelInfo, estate: { ...this.hotelInfo.estate } }
         : null,
@@ -260,6 +278,12 @@ export class GameEngine {
     }
     this.g3.restoreCam();
     this.diceOverlay.visible = false;
+    if (this.rentTimer) {
+      window.clearTimeout(this.rentTimer);
+      this.rentTimer = null;
+    }
+    this.rentOverlay = null;
+    this.rentCallback = null;
     this.emit();
     if (this.auc) {
       this.auctionTick();
@@ -810,6 +834,11 @@ export class GameEngine {
     this.continueAction(idx, p);
   }
 
+  public dismissRentOverlay(): void {
+    const cb = this.rentCallback;
+    if (cb) cb();
+  }
+
   private payRent(h: HotelSpec, p: PlayerState, after?: () => void): void {
     const e = this.E(h.id);
     if (e.owner === null) return;
@@ -818,16 +847,41 @@ export class GameEngine {
     const unit = rentUnit(h, e.stage);
     const total = unit * d;
 
-    this.showDie(d, `Dé de nuitée : ${d} × ${unit} € = ${total.toLocaleString('fr-FR')} € (${h.name})`, () => {
+    this.showDie(d, `Dé de nuitée : ${d} nuit${d > 1 ? 's' : ''} (${h.name})`, () => {
       this.log(`${p.name} paie ${total.toLocaleString('fr-FR')} € de nuitée à ${own.name}`, 'warn');
       p.money -= total;
       own.money += total;
       this.au.cash();
       this.g3.spawnCashBurst(this.g3.getCarWorldPos(p.id), this.g3.getCarWorldPos(own.id));
+      this.rentOverlay = {
+        visible: true,
+        hotelId: h.id,
+        stage: e.stage,
+        nights: d,
+        unit,
+        total,
+        payerName: p.name,
+        payerColor: p.color,
+        ownerName: own.name,
+        ownerColor: own.color,
+      };
       this.emit();
-      if (this.settle(p)) return;
-      if (after) after();
-      else this.endTurn();
+
+      const finishRent = () => {
+        if (this.rentTimer) {
+          window.clearTimeout(this.rentTimer);
+          this.rentTimer = null;
+        }
+        this.rentOverlay = null;
+        this.rentCallback = null;
+        this.emit();
+        if (this.settle(p)) return;
+        if (after) after();
+        else this.endTurn();
+      };
+
+      this.rentCallback = finishRent;
+      this.rentTimer = window.setTimeout(finishRent, 2800);
     });
   }
 
@@ -1845,6 +1899,7 @@ export class GameEngine {
     this.timers.forEach((id) => window.clearTimeout(id));
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
     if (this.hotelInfoTimer) window.clearTimeout(this.hotelInfoTimer);
+    if (this.rentTimer) window.clearTimeout(this.rentTimer);
     this.g3.dispose();
   }
 }

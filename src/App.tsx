@@ -20,8 +20,9 @@ import {
 } from 'lucide-react';
 import { HotelLogo } from './components/HotelLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
+import { CarBadge, TitleDeedCard } from './components/TitleDeedCard';
 import { AudioEngine } from './game/audio';
-import { COLOR_OPTS, HOTELS, maxStage, rentUnit, stageName } from './game/constants';
+import { COLOR_OPTS, H, HOTELS, maxStage, rentUnit, stageName } from './game/constants';
 import { CamMode } from './game/engine3d';
 import { AIProfile, GameEngine, GameSnapshot, PlayerSpec } from './game/gameEngine';
 
@@ -53,7 +54,7 @@ export default function App() {
   const [aiProfile, setAiProfile] = useState<'mixed' | 'aggressive' | 'financial' | 'tactical'>('mixed');
   const [startMoney, setStartMoney] = useState(12000);
   const [startCam, setStartCam] = useState<CamMode>('orbit');
-  const [customBoardUrl, setCustomBoardUrl] = useState<string | null>(null);
+  const [debugEnabled, setDebugEnabled] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
 
   const [humans, setHumans] = useState<HumanDraft[]>([
@@ -101,18 +102,6 @@ export default function App() {
       next[idx].color = color;
       return next;
     });
-  };
-
-  const handleBoardUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (typeof ev.target?.result === 'string') {
-        setCustomBoardUrl(ev.target.result);
-      }
-    };
-    reader.readAsDataURL(f);
   };
 
   const launchGame = () => {
@@ -169,7 +158,7 @@ export default function App() {
       specs,
       money: startMoney,
       cam: startCam,
-      boardUrl: customBoardUrl || DEFAULT_BOARD_PNG,
+      boardUrl: DEFAULT_BOARD_PNG,
     };
 
     const audio = new AudioEngine();
@@ -372,13 +361,24 @@ export default function App() {
                 </label>
 
                 <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span className="text-xs text-slate-400">Plateau personnalisé</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleBoardUpload}
-                    className="max-w-[58%] text-xs text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-200 hover:file:bg-slate-700"
-                  />
+                  <span className="text-xs text-slate-400">Mode Débug (Inspecteur 3D)</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={debugEnabled}
+                    onClick={() => setDebugEnabled((v) => !v)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                      debugEnabled
+                        ? 'border-amber-400 bg-amber-400'
+                        : 'border-slate-600 bg-slate-800'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-slate-950 transition-transform ${
+                        debugEnabled ? 'translate-x-5 bg-slate-950' : 'translate-x-1 bg-slate-300'
+                      }`}
+                    />
+                  </button>
                 </label>
               </div>
             </div>
@@ -476,19 +476,21 @@ export default function App() {
                 <span className="hidden sm:inline">Règles</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setDebugOpen((v) => !v)}
-                title="Inspecteur 3D (Debug)"
-                className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
-                  debugOpen
-                    ? 'border-amber-400 bg-amber-400 text-slate-950'
-                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                <Wrench className="h-4 w-4" />
-                <span className="hidden sm:inline">Inspecteur 3D</span>
-              </button>
+              {debugEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setDebugOpen((v) => !v)}
+                  title="Inspecteur 3D (Debug)"
+                  className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                    debugOpen
+                      ? 'border-amber-400 bg-amber-400 text-slate-950'
+                      : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <Wrench className="h-4 w-4" />
+                  <span className="hidden sm:inline">Inspecteur 3D</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -624,7 +626,7 @@ export default function App() {
           </div>
 
           {/* 3D Inspector Debug Drawer (Left side) */}
-          {debugOpen && (
+          {debugEnabled && debugOpen && (
             <aside className="pointer-events-auto fixed top-[112px] left-3 z-20 flex max-h-[calc(100vh-220px)] w-72 flex-col rounded-xl border border-amber-400/70 bg-[#0a141d]/95 p-3 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-amber-300 uppercase">
@@ -865,6 +867,31 @@ export default function App() {
             </div>
           )}
 
+          {/* Animated Nightly Rent Title Deed Payment Overlay */}
+          {snap.rentOverlay?.visible && (
+            <div
+              onClick={() => engineRef.current?.dismissRentOverlay()}
+              className="fixed inset-0 z-30 flex cursor-pointer items-center justify-center bg-black/55 p-4"
+            >
+              <div className="w-full max-w-[390px]">
+                <TitleDeedCard
+                  hotel={H(snap.rentOverlay.hotelId)}
+                  ownerName={snap.rentOverlay.ownerName}
+                  ownerColor={snap.rentOverlay.ownerColor}
+                  currentStage={snap.rentOverlay.stage}
+                  highlightNights={snap.rentOverlay.nights}
+                  rentTotal={snap.rentOverlay.total}
+                  payerName={snap.rentOverlay.payerName}
+                  payerColor={snap.rentOverlay.payerColor}
+                  animateRent
+                />
+                <div className="mt-2 text-center text-[11px] font-medium text-slate-200/90">
+                  Touchez la carte pour continuer
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Toast Notification */}
           {snap.toast && (
             <div className="pointer-events-none fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-slate-700 bg-[#0a141d]/95 px-4 py-2 text-center text-xs font-medium text-slate-100 shadow-xl sm:text-sm">
@@ -1031,8 +1058,8 @@ export default function App() {
 
           {/* Title Deeds Modal */}
           {deedsOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-              <div className="flex max-h-[84vh] w-full max-w-xl flex-col rounded-2xl border border-slate-700 bg-[#0d1822] p-5 shadow-2xl">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 sm:p-5">
+              <div className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-700 bg-[#0d1822] p-3 shadow-2xl sm:p-5">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                   <h2 className="font-display text-xl font-bold text-amber-300">
                     Titres de propriété
@@ -1046,57 +1073,72 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-1">
-                  {HOTELS.map((h) => {
-                    const e = snap.estates[h.id];
-                    const own = e.owner !== null ? snap.players[e.owner].name : 'Banque';
+                <div className="mt-3 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+                  {[
+                    ...snap.players.filter((p) => !p.ai),
+                    ...snap.players.filter((p) => p.ai),
+                  ].map((owner) => {
+                    const ownedHotels = HOTELS.filter(
+                      (h) => snap.estates[h.id].owner === owner.id
+                    );
+                    if (!ownedHotels.length) return null;
                     return (
-                      <div
-                        key={h.id}
-                        className="rounded-xl border border-slate-700 bg-slate-900/90 p-3"
-                      >
-                        <div className="flex items-baseline justify-between">
-                          <span
-                            className="font-display text-lg font-black italic"
-                            style={{ color: h.accentHex }}
-                          >
-                            {h.name}
+                      <section key={owner.id} className="space-y-2.5">
+                        <div className="flex items-center justify-between border-b border-slate-800/90 pb-1.5">
+                          <div className="flex items-center gap-2">
+                            <CarBadge color={owner.color} label={owner.name} size="md" />
+                            <span className="text-[11px] font-semibold text-slate-400">
+                              {owner.ai ? 'IA' : 'Humain'}
+                            </span>
+                          </div>
+                          <span className="text-xs font-bold text-amber-300">
+                            {ownedHotels.length} titre{ownedHotels.length > 1 ? 's' : ''}
                           </span>
-                          <span className="text-xs text-slate-400">{own}</span>
                         </div>
-                        <div className="mt-1 text-[11px] text-slate-300">
-                          Terrain {h.terrain} € (rachat {h.terrain / 2} €) · Entrée {h.entry} € ·
-                          Bât. {h.bp} € · Ann. {h.ann.join('/') || '—'} € · Loisirs {h.leisure} €
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          {ownedHotels.map((h) => (
+                            <TitleDeedCard
+                              key={h.id}
+                              hotel={h}
+                              ownerName={owner.name}
+                              ownerColor={owner.color}
+                              currentStage={snap.estates[h.id].stage}
+                            />
+                          ))}
                         </div>
-                        <table className="font-mono-num mt-2 w-full border-collapse text-center text-[11px]">
-                          <thead>
-                            <tr className="bg-slate-800 text-amber-300">
-                              <th className="border border-slate-700 px-1 py-0.5">Cat.</th>
-                              {[1, 2, 3, 4, 5, 6].map((d) => (
-                                <th key={d} className="border border-slate-700 px-1 py-0.5">
-                                  {d}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {h.units.map((u, idx) => (
-                              <tr key={idx} className="text-slate-200">
-                                <td className="border border-slate-700 px-1 py-0.5 text-amber-400">
-                                  {'★'.repeat(Math.min(5, idx + 1))}
-                                </td>
-                                {[1, 2, 3, 4, 5, 6].map((d) => (
-                                  <td key={d} className="border border-slate-700 px-1 py-0.5">
-                                    {u * d}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                      </section>
                     );
                   })}
+
+                  {(() => {
+                    const freeHotels = HOTELS.filter(
+                      (h) => snap.estates[h.id].owner === null
+                    );
+                    if (!freeHotels.length) return null;
+                    return (
+                      <section className="space-y-2.5">
+                        <div className="flex items-center justify-between border-b border-slate-800/90 pb-1.5">
+                          <span className="text-xs font-bold tracking-wider text-slate-300 uppercase">
+                            Banque · Sans propriétaire
+                          </span>
+                          <span className="text-xs font-semibold text-slate-400">
+                            {freeHotels.length} disponible{freeHotels.length > 1 ? 's' : ''}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          {freeHotels.map((h) => (
+                            <TitleDeedCard
+                              key={h.id}
+                              hotel={h}
+                              ownerName={null}
+                              ownerColor={null}
+                              currentStage={snap.estates[h.id].stage}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })()}
                 </div>
 
                 <button

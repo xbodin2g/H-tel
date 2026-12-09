@@ -321,12 +321,12 @@ export const LEISURE_POLYS_UV: Record<HotelId, [number, number][]> = {
   ],
   etoile: [
     // Continuous die-cut piece: circular central plaza inside the 5 Étoile wings ->
-    // northern pool neck between wings [0] & [1] -> green bean courtyard below Mairie!
-    [0.494, 0.492],
-    [0.518, 0.442],
-    [0.556, 0.415],
-    [0.590, 0.378],
-    [0.608, 0.334],
+    // widened northern pool neck between wings [0] & [1] -> green bean courtyard below Mairie!
+    [0.490, 0.492],
+    [0.506, 0.448],
+    [0.534, 0.414],
+    [0.576, 0.378],
+    [0.604, 0.334],
     [0.618, 0.296],
     [0.648, 0.288],
     [0.684, 0.288],
@@ -335,10 +335,10 @@ export const LEISURE_POLYS_UV: Record<HotelId, [number, number][]> = {
     [0.720, 0.386],
     [0.708, 0.422],
     [0.682, 0.444],
-    [0.642, 0.452],
-    [0.595, 0.454],
-    [0.560, 0.464],
-    [0.544, 0.498],
+    [0.644, 0.454],
+    [0.614, 0.466],
+    [0.584, 0.484],
+    [0.556, 0.504],
     // Sweeping clockwise around the inner courtyard touching buildings [1], [3], [4], [2], [0]:
     [0.562, 0.526],
     [0.570, 0.564],
@@ -428,13 +428,13 @@ export const LEISURE_LAYOUT_UV: Record<HotelId, LeisureLayoutSpec> = {
   },
   waikiki: {
     pool: { u: 0.198, v: 0.178, w: 0.046, h: 0.056, ang: 0.0, shape: 'round' },
-    tennis: { u: 0.332, v: 0.198, w: 0.036, h: 0.038, ang: 0.24, clay: true },
-    parking: { u: 0.292, v: 0.228, w: 0.048, h: 0.020, ang: 0.32, color: '#e2be28' },
+    tennis: { u: 0.294, v: 0.198, w: 0.044, h: 0.026, ang: 0.28, clay: true },
+    parking: { u: 0.304, v: 0.244, w: 0.044, h: 0.018, ang: 0.32, color: '#e2be28' },
     sign: { text: 'WAIKIKI', u: 0.122, v: 0.246, ang: -0.36 },
     parasols: [
       { u: 0.162, v: 0.182, colors: [0x6d4c2f, 0xa17a4e] },
       { u: 0.202, v: 0.136, colors: [0x6d4c2f, 0xa17a4e] },
-      { u: 0.234, v: 0.180, colors: [0x6d4c2f, 0xa17a4e] },
+      { u: 0.236, v: 0.178, colors: [0x6d4c2f, 0xa17a4e] },
       { u: 0.200, v: 0.214, colors: [0x6d4c2f, 0xa17a4e] },
     ],
   },
@@ -451,20 +451,20 @@ export const LEISURE_LAYOUT_UV: Record<HotelId, LeisureLayoutSpec> = {
     ],
   },
   etoile: {
-    pool: { u: 0.542, v: 0.444, w: 0.022, h: 0.044, ang: -0.68, shape: 'rect' },
-    tennis: { u: 0.646, v: 0.372, w: 0.044, h: 0.036, ang: -0.62, clay: true },
+    pool: { u: 0.554, v: 0.448, w: 0.022, h: 0.046, ang: 0.85, shape: 'rect' },
+    tennis: { u: 0.646, v: 0.372, w: 0.044, h: 0.030, ang: -0.62, clay: true },
     parking: { u: 0.662, v: 0.415, w: 0.048, h: 0.024, ang: -0.62, color: '#cbc7bd' },
     sign: { text: "L'ÉTOILE", u: 0.608, v: 0.352, ang: -1.25 },
     parasols: [
-      { u: 0.568, v: 0.416, colors: [0xfdd835, 0xffffff] },
-      { u: 0.584, v: 0.446, colors: [0xfdd835, 0xffffff] },
+      { u: 0.580, v: 0.416, colors: [0xfdd835, 0xffffff] },
+      { u: 0.594, v: 0.452, colors: [0xfdd835, 0xffffff] },
       { u: 0.478, v: 0.532, colors: [0x2e7d32, 0xffffff] },
       { u: 0.536, v: 0.592, colors: [0xc62828, 0xffffff] },
     ],
   },
   tajmahal: {
     pool: { u: 0.457, v: 0.228, w: 0.042, h: 0.048, ang: 0.0, shape: 'oval' },
-    tennis: { u: 0.372, v: 0.210, w: 0.024, h: 0.046, ang: 0.0, clay: true },
+    tennis: { u: 0.374, v: 0.220, w: 0.046, h: 0.026, ang: Math.PI / 2, clay: true },
     sign: { text: 'TAJ MAHAL', u: 0.478, v: 0.288, ang: 0.0 },
     parasols: [
       { u: 0.418, v: 0.256, colors: [0xe65100, 0xffffff] },
@@ -473,7 +473,7 @@ export const LEISURE_LAYOUT_UV: Record<HotelId, LeisureLayoutSpec> = {
   },
   safari: {
     pool: { u: 0.874, v: 0.258, w: 0.044, h: 0.044, ang: 0.0, shape: 'round' },
-    tennis: { u: 0.822, v: 0.210, w: 0.028, h: 0.048, ang: 0.0, clay: true },
+    tennis: { u: 0.826, v: 0.208, w: 0.048, h: 0.028, ang: Math.PI / 2, clay: true },
     sign: { text: 'SAFARI', u: 0.794, v: 0.068, ang: 0.0 },
     parasols: [
       { u: 0.864, v: 0.180, colors: [0x6d4c2f, 0xc59a53] },

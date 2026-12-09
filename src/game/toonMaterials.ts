@@ -795,7 +795,7 @@ export class ToonLibrary {
     hid: HotelId,
     bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
   ): THREE.CanvasTexture {
-    const key = `lbase_v6_${hid}`;
+    const key = `lbase_v7_${hid}`;
     const cached = this.texCache.get(key);
     if (cached) return cached;
 
@@ -1243,7 +1243,7 @@ export class ToonLibrary {
         drawSign(layout.sign.text, layout.sign.u, layout.sign.v, layout.sign.ang, '#2d8a3e', '#d32f2f', '#ffca28');
         drawBush(0.358, 0.248, 14, ['#ff4081', '#ffeb3b']);
         drawBush(0.145, 0.232, 14, ['#ff4081', '#ffffff']);
-        drawBush(0.286, 0.182, 13, ['#ffca28']);
+        drawBush(0.254, 0.168, 13, ['#ffca28']);
         break;
       }
 
@@ -1386,24 +1386,24 @@ export class ToonLibrary {
         g.fillStyle = '#dbd6c6';
         g.fillRect(0, 0, W, Hh);
 
-        // Rounded green bean ("haricot") lawn on the Mairie side (u >= 0.578, v <= 0.456)
+        // Rounded green bean ("haricot") lawn on the Mairie side (u >= 0.580, v <= 0.454)
         g.save();
         g.beginPath();
         [
-          [0.574, 0.376],
-          [0.596, 0.332],
-          [0.608, 0.290],
-          [0.642, 0.282],
+          [0.576, 0.378],
+          [0.598, 0.332],
+          [0.614, 0.290],
+          [0.646, 0.282],
           [0.684, 0.284],
           [0.716, 0.296],
           [0.724, 0.340],
           [0.722, 0.388],
           [0.708, 0.422],
           [0.682, 0.444],
-          [0.642, 0.452],
-          [0.602, 0.448],
-          [0.594, 0.426],
-          [0.580, 0.402],
+          [0.644, 0.454],
+          [0.612, 0.454],
+          [0.598, 0.432],
+          [0.582, 0.404],
         ].forEach(([u, v], i) => (i === 0 ? g.moveTo(toPxX(u), toPxY(v)) : g.lineTo(toPxX(u), toPxY(v))));
         g.closePath();
         g.fillStyle = '#2d8a3e';
@@ -1445,8 +1445,8 @@ export class ToonLibrary {
 
         drawPoolDeck(layout.pool, '#dbd6c6');
         drawTennis(layout.tennis.u, layout.tennis.v, layout.tennis.w, layout.tennis.h, layout.tennis.ang, true);
-        drawSunbed(0.558, 0.428, -0.68, '#d32f2f', '#ffffff');
-        drawSunbed(0.568, 0.440, -0.68, '#d32f2f', '#ffffff');
+        drawSunbed(0.534, 0.428, 0.85, '#d32f2f', '#ffffff');
+        drawSunbed(0.570, 0.466, 0.85, '#d32f2f', '#ffffff');
         drawBistroCluster(0.478, 0.532, ['#2e7d32', '#ffffff', '#fdd835']);
         drawBistroCluster(0.536, 0.592, ['#c62828', '#ffffff', '#fdd835']);
         drawSign(layout.sign.text, layout.sign.u, layout.sign.v, layout.sign.ang, '#1565c0', '#ffffff', '#ffd54f', true);
@@ -1472,7 +1472,7 @@ export class ToonLibrary {
         drawSign(layout.sign.text, layout.sign.u, layout.sign.v, layout.sign.ang, '#f5d76e', '#7b3818', '#ffffff');
         drawBush(0.398, 0.288, 15, ['#ff7043', '#ffeb3b']);
         drawBush(0.525, 0.258, 15, ['#ff7043', '#ffffff']);
-        drawBush(0.405, 0.195, 13, ['#ffca28']);
+        drawBush(0.410, 0.184, 13, ['#ffca28']);
         drawBush(0.512, 0.195, 13, ['#ffca28']);
         break;
       }
