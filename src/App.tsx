@@ -87,6 +87,8 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
+      introAudioRef.current?.stopIntro();
+      introAudioRef.current = null;
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -113,6 +115,8 @@ export default function App() {
       window.clearTimeout(introTimerRef.current);
       introTimerRef.current = null;
     }
+    introAudioRef.current?.stopIntro();
+    introAudioRef.current = null;
     const cfg = pendingStartRef.current;
     if (!cfg || !canvasRef.current) return;
     setPhase('playing');
@@ -166,9 +170,10 @@ export default function App() {
       boardUrl: DEFAULT_BOARD_PNG,
     };
 
+    introAudioRef.current?.stopIntro();
     const audio = new AudioEngine();
     audio.init();
-    audio.sweep();
+    audio.introJingle();
     introAudioRef.current = audio;
 
     setPhase('intro');
@@ -188,6 +193,8 @@ export default function App() {
       window.clearTimeout(introTimerRef.current);
       introTimerRef.current = null;
     }
+    introAudioRef.current?.stopIntro();
+    introAudioRef.current = null;
     engineRef.current?.dispose();
     engineRef.current = null;
     setQuitConfirmOpen(false);
