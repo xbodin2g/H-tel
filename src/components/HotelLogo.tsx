@@ -1,128 +1,44 @@
-import React, { useId } from 'react';
+import React from 'react';
 
 interface HotelLogoProps {
   variant?: 'hero' | 'nav';
   className?: string;
 }
 
+const HOTEL_LOGO_IMG = `${import.meta.env.BASE_URL}assets/aistudio/logo_b5f7b302.png`;
+
 /**
- * Vintage 1990s MB "HOTEL" beveled chrome & electric-blue neon wordmark
- * inspired by the classic box art and intro sequence.
+ * Classic illustrated "HOTEL" neon skyline logo used in the menu header and in-game HUD.
  */
 export const HotelLogo: React.FC<HotelLogoProps> = ({
   variant = 'hero',
   className = '',
 }) => {
-  const uid = useId().replace(/:/g, '');
-  const isHero = variant === 'hero';
+  if (variant === 'nav') {
+    return (
+      <div
+        className={`shrink-0 overflow-hidden rounded-lg border border-sky-400/30 bg-black px-1 py-0.5 shadow-[0_0_12px_rgba(56,189,248,0.22)] ${className}`}
+      >
+        <img
+          src={HOTEL_LOGO_IMG}
+          alt="HÔTEL"
+          draggable={false}
+          className="block h-7 w-auto object-contain select-none sm:h-8"
+        />
+      </div>
+    );
+  }
 
   return (
-    <svg
-      viewBox="0 0 560 148"
-      role="img"
-      aria-label="HÔTEL"
-      className={`${isHero ? 'mx-auto h-20 w-auto sm:h-24' : 'h-8 w-auto sm:h-9'} shrink-0 select-none ${className}`}
+    <div
+      className={`mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-sky-400/25 bg-black shadow-[0_14px_40px_rgba(14,165,233,0.24)] sm:max-w-[390px] md:max-w-[440px] ${className}`}
     >
-      <defs>
-        {/* Outer sky-to-neon-cyan metallic bevel gradient */}
-        <linearGradient id={`rim-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="32%" stopColor="#b8eeff" />
-          <stop offset="68%" stopColor="#3ec6ff" />
-          <stop offset="100%" stopColor="#e0f7ff" />
-        </linearGradient>
-
-        {/* Inner neon electric blue core */}
-        <linearGradient id={`core-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#8ef6ff" />
-          <stop offset="35%" stopColor="#26b8ff" />
-          <stop offset="72%" stopColor="#0b66d1" />
-          <stop offset="100%" stopColor="#5ce6ff" />
-        </linearGradient>
-
-        {/* Deep navy 3D side extrusion */}
-        <linearGradient id={`extrude-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#0c3c82" />
-          <stop offset="100%" stopColor="#041536" />
-        </linearGradient>
-
-        <filter id={`glow-${uid}`} x="-18%" y="-24%" width="136%" height="148%">
-          <feDropShadow dx="0" dy="0" stdDeviation="6" floodColor="#1ebeff" floodOpacity="0.68" />
-          <feDropShadow dx="0" dy="4" stdDeviation="3" floodColor="#020b1f" floodOpacity="0.85" />
-        </filter>
-      </defs>
-
-      <g
-        filter={`url(#glow-${uid})`}
-        transform="translate(280, 82) skewX(-16)"
-        textAnchor="middle"
-        dominantBaseline="central"
-        style={{
-          fontFamily: "'Arial Black', 'Impact', 'Plus Jakarta Sans', sans-serif",
-          fontWeight: 900,
-          fontSize: '104px',
-          letterSpacing: '6px',
-        }}
-      >
-        {/* Deep 3D extruded depth layers */}
-        <text
-          x="7"
-          y="7"
-          fill={`url(#extrude-${uid})`}
-          stroke="#03112b"
-          strokeWidth="12"
-          strokeLinejoin="round"
-        >
-          HOTEL
-        </text>
-        <text
-          x="4"
-          y="4"
-          fill="#0a2e66"
-          stroke="#06204d"
-          strokeWidth="10"
-          strokeLinejoin="round"
-        >
-          HOTEL
-        </text>
-
-        {/* Bright chrome/white metallic outer bevel */}
-        <text
-          x="0"
-          y="0"
-          fill="none"
-          stroke={`url(#rim-${uid})`}
-          strokeWidth="9"
-          strokeLinejoin="round"
-        >
-          HOTEL
-        </text>
-
-        {/* Glowing neon-blue recessed body */}
-        <text
-          x="0"
-          y="0"
-          fill={`url(#core-${uid})`}
-          stroke="#0b3b7d"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        >
-          HOTEL
-        </text>
-
-        {/* Crisp inner neon highlight tube line */}
-        <text
-          x="-0.8"
-          y="-0.8"
-          fill="none"
-          stroke="#c8f8ff"
-          strokeOpacity="0.72"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        >
-          HOTEL
-        </text>
-      </g>
-    </svg>
+      <img
+        src={HOTEL_LOGO_IMG}
+        alt="HÔTEL"
+        draggable={false}
+        className="block max-h-24 w-full object-contain select-none sm:max-h-32 md:max-h-36"
+      />
+    </div>
   );
 };

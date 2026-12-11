@@ -295,8 +295,15 @@ export class GameEngine {
       this.auctionTick();
       return;
     }
+    if (this.checkVictory()) {
+      return;
+    }
     const p = this.P();
     if (!p) return;
+    if (p.bankrupt) {
+      this.endTurn();
+      return;
+    }
     if (p.ai) this.later(800, () => this.aiTurn());
     else this.turnPanel();
   }
@@ -677,7 +684,7 @@ export class GameEngine {
       if (elig.length) {
         this.log("Ligne Mairie franchie : droit d'achat d'entrées", 'imp');
         if (p.ai) {
-          this.aiMairieLine(elig);
+          if (this.aiMairieLine(elig)) return;
           this.resolveLand(idx, p);
         } else {
           this.showToast('Ligne Mairie : vous pouvez acheter des entrées');
@@ -1335,6 +1342,7 @@ export class GameEngine {
       this.debtChoice = null;
       if (p.money < 0) {
         p.bankrupt = true;
+        p.hotels = [];
         this.au.err();
         this.g3.triggerBankruptcyScene(p.id, p.color);
         HOTELS.forEach((h) => {
@@ -1628,6 +1636,22 @@ export class GameEngine {
     this.auctionTick();
   }
 
+  private checkVictory(): boolean {
+    const alive = this.players.filter((p) => !p.bankrupt);
+    if (alive.length <= 1) {
+      this.over = true;
+      this.winner = alive[0] ?? null;
+      this.panel = null;
+      this.diceOverlay.visible = false;
+      this.g3.clearSlotMarkers();
+      this.au.win();
+      if (this.winner) this.g3.startVictoryScene(this.winner.id);
+      this.emit();
+      return true;
+    }
+    return false;
+  }
+
   private endTurn(): void {
     this.panel = null;
     this.g3.clearSlotMarkers();
@@ -1637,23 +1661,19 @@ export class GameEngine {
       this.g3.restoreCam();
     }
 
-    if (this.dice === 6) {
+    if (this.checkVictory()) {
+      return;
+    }
+
+    const current = this.P();
+    if (this.dice === 6 && !current.bankrupt) {
       this.log('Double tour (6 obtenu)', 'ok');
       this.turnPanel();
-      if (this.P().ai) this.later(800, () => this.aiTurn());
+      if (current.ai) this.later(800, () => this.aiTurn());
       return;
     }
 
-    const alive = this.players.filter((p) => !p.bankrupt);
-    if (alive.length <= 1) {
-      this.over = true;
-      this.winner = alive[0] ?? null;
-      this.au.win();
-      if (this.winner) this.g3.startVictoryScene(this.winner.id);
-      this.emit();
-      return;
-    }
-
+    this.dice = 0;
     do {
       this.cur = (this.cur + 1) % this.players.length;
     } while (this.players[this.cur].bankrupt);
@@ -1679,9 +1699,9 @@ export class GameEngine {
     this.showDie(this.dice, `${p.name} obtient ${this.dice}`, () => this.move(this.dice));
   }
 
-  private aiMairieLine(elig: HotelSpec[]): void {
+  private aiMairieLine(elig: HotelSpec[]): boolean {
     const p = this.P();
-    if (!p.ai) return;
+    if (!p.ai) return false;
     for (const h of elig) {
       if (this.mairieUsed.has(h.id)) continue;
       if (p.money < h.entry + 1000) continue;
@@ -1690,12 +1710,13 @@ export class GameEngine {
       const e = this.E(h.id);
       p.money -= h.entry;
       this.mairieUsed.add(h.id);
-      if (this.settle(p)) return;
+      if (this.settle(p)) return true;
       e.entries.push(free[0].c);
       this.log(`${p.name} pose une borne à ${h.name} (case ${free[0].c + 1})`, 'ok');
       this.g3.hotel3(h.id, e.stage, e.entries, p.color, false);
     }
     this.emit();
+    return false;
   }
 
   private aiAct(): void {

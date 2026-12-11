@@ -36,14 +36,6 @@ interface HumanDraft {
   color: number;
 }
 
-const BILLS = [
-  { val: '50', bg: '#d95b5b' },
-  { val: '100', bg: '#4e9be0' },
-  { val: '500', bg: '#e69f42' },
-  { val: '1000', bg: '#9575cd' },
-  { val: '5000', bg: '#3da398' },
-];
-
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
@@ -77,8 +69,13 @@ export default function App() {
   const [camMenuOpen, setCamMenuOpen] = useState(true);
   const [winnerMinimized, setWinnerMinimized] = useState(false);
 
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => keyHandlerRef.current(e);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -227,6 +224,161 @@ export default function App() {
 
   const activePlayer = snap ? snap.players[snap.cur] : null;
 
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName;
+    const inInput =
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      Boolean(target?.isContentEditable);
+
+    const isEnter = e.key === 'Enter';
+    const isConfirm = isEnter || e.key === ' ';
+    const isEscape = e.key === 'Escape';
+    const digitMatch =
+      /^(?:Digit|Numpad)([1-9])$/.exec(e.code) ??
+      (/^[1-9]$/.test(e.key) ? [e.key, e.key] : null);
+
+    if (phase === 'intro') {
+      if (isEscape) {
+        e.preventDefault();
+        finishIntro();
+      } else if (isConfirm) {
+        e.preventDefault();
+        if (introNeedsTap || introMuted) enableIntroSound();
+        else finishIntro();
+      }
+      return;
+    }
+
+    if (phase === 'menu') {
+      if (isEnter && (!inInput || tag === 'INPUT')) {
+        if (tag === 'BUTTON') return;
+        e.preventDefault();
+        startGame();
+      }
+      return;
+    }
+
+    if (phase !== 'playing' || !snap || inInput) return;
+
+    if (quitConfirmOpen) {
+      if (isConfirm) {
+        e.preventDefault();
+        quitToMenu();
+      } else if (isEscape) {
+        e.preventDefault();
+        setQuitConfirmOpen(false);
+      }
+      return;
+    }
+
+    if (helpOpen) {
+      if (isEscape || isConfirm) {
+        e.preventDefault();
+        setHelpOpen(false);
+      }
+      return;
+    }
+
+    if (deedsOpen) {
+      if (isEscape || isConfirm) {
+        e.preventDefault();
+        setDeedsOpen(false);
+      }
+      return;
+    }
+
+    if (drawerOpen) {
+      if (isEscape) {
+        e.preventDefault();
+        toggleDrawer(false);
+      }
+      return;
+    }
+
+    if (snap.debtChoice) {
+      if (digitMatch) {
+        const opt = snap.debtChoice.options[Number(digitMatch[1]) - 1];
+        if (opt) {
+          e.preventDefault();
+          engineRef.current?.chooseDebtProperty(opt.hotel.id);
+        }
+      } else if (isConfirm && snap.debtChoice.options.length > 0) {
+        e.preventDefault();
+        engineRef.current?.chooseDebtProperty(snap.debtChoice.options[0].hotel.id);
+      }
+      return;
+    }
+
+    if (snap.debtSummary) {
+      if (isConfirm || isEscape) {
+        e.preventDefault();
+        engineRef.current?.closeDebtSummary();
+      }
+      return;
+    }
+
+    if (snap.rentOverlay?.visible) {
+      if (isConfirm || isEscape) {
+        e.preventDefault();
+        engineRef.current?.dismissRentOverlay();
+      }
+      return;
+    }
+
+    if (snap.over && snap.winner) {
+      if (isConfirm) {
+        e.preventDefault();
+        window.location.reload();
+      } else if (isEscape) {
+        e.preventDefault();
+        setWinnerMinimized((v) => !v);
+      }
+      return;
+    }
+
+    if (snap.panel && !snap.over) {
+      if (digitMatch) {
+        const btn = snap.panel.buttons[Number(digitMatch[1]) - 1];
+        if (btn && !btn.disabled) {
+          e.preventDefault();
+          btn.onClick();
+        }
+        return;
+      }
+
+      const secondaryIds = new Set([
+        'pass',
+        'bid_pass',
+        'ref_bb',
+        'cancel_slot',
+        'mairie_continue',
+      ]);
+
+      if (isEscape || e.key === 'Backspace') {
+        const sec = snap.panel.buttons.find((b) => secondaryIds.has(b.id) && !b.disabled);
+        if (sec) {
+          e.preventDefault();
+          sec.onClick();
+        }
+        return;
+      }
+
+      if (isConfirm) {
+        const primary =
+          snap.panel.buttons.find((b) => !b.disabled && !secondaryIds.has(b.id)) ??
+          snap.panel.buttons.find((b) => !b.disabled);
+        if (primary) {
+          e.preventDefault();
+          primary.onClick();
+        }
+      }
+    }
+  };
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#16222b] select-none">
       {/* Dedicated WebGL Canvas Container */}
@@ -301,189 +453,180 @@ export default function App() {
 
       {/* START MENU */}
       {phase === 'menu' && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center overflow-y-auto bg-[radial-gradient(ellipse_at_top,rgba(25,75,112,0.55),#0d1821_70%)] p-4">
-          <div className="w-full max-w-[460px] space-y-4">
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-[radial-gradient(ellipse_at_top,rgba(25,75,112,0.55),#0d1821_70%)] px-3 py-4 sm:px-6 sm:py-5">
+          <div className="mx-auto flex min-h-full w-full max-w-[460px] flex-col justify-center gap-3.5 sm:max-w-3xl sm:gap-4 lg:max-w-4xl">
             <div className="text-center">
               <HotelLogo variant="hero" />
-              <p className="mt-1 text-sm text-slate-300">
-                Jeu de société 3D cel-shading · Édition classique MB
+              <p className="mt-1.5 text-xs text-slate-300 sm:text-sm">
+                Jeu de société 3D · Édition classique MB
               </p>
-
-              {/* Vintage Banknotes Strip */}
-              <div className="mt-4 flex justify-center gap-2">
-                {BILLS.map((b, i) => (
-                  <div
-                    key={b.val}
-                    style={{
-                      backgroundColor: b.bg,
-                      transform: `rotate(${i % 2 === 0 ? -2.5 : 2}deg)`,
-                    }}
-                    className="font-mono-num flex h-8 w-16 items-center justify-center rounded border-2 border-white/80 text-xs font-bold text-white shadow-md"
-                  >
-                    {b.val}
-                  </div>
-                ))}
-              </div>
             </div>
 
-            {/* Players Setup Card */}
-            <div className="rounded-xl border border-slate-700/80 bg-[#0e1b24]/95 p-4 shadow-xl">
-              <div className="mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
-                <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">
-                  Joueurs &amp; Adversaires
-                </h2>
-                <span className="text-xs text-slate-400">2 à 4 joueurs</span>
-              </div>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:items-start sm:gap-4">
+              {/* Players Setup Card */}
+              <div className="rounded-xl border border-slate-700/80 bg-[#0e1b24]/95 p-3.5 shadow-xl sm:p-4">
+                <div className="mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
+                  <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">
+                    Joueurs &amp; Adversaires
+                  </h2>
+                  <span className="text-xs text-slate-400">2 à 4 joueurs</span>
+                </div>
 
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <label className="flex flex-col gap-1 text-slate-300">
-                  <span className="text-xs text-slate-400">Humains</span>
-                  <select
-                    value={humCount}
-                    onChange={(e) => setHumCount(Number(e.target.value))}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                  >
-                    {[1, 2, 3, 4].map((n) => (
-                      <option key={n} value={n}>
-                        {n} humain{n > 1 ? 's' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="flex flex-col gap-1 text-slate-300">
-                  <span className="text-xs text-slate-400">Adversaires IA</span>
-                  <select
-                    value={aiCount}
-                    onChange={(e) => setAiCount(Number(e.target.value))}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                  >
-                    {[0, 1, 2, 3].map((n) => (
-                      <option key={n} value={n}>
-                        {n} IA
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="mt-3 space-y-2">
-                {Array.from({ length: humCount }).map((_, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      maxLength={14}
-                      value={humans[idx].name}
-                      onChange={(e) => updateHumanName(idx, e.target.value)}
-                      placeholder={`Joueur ${idx + 1}`}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
-                    />
+                <div className="grid grid-cols-2 gap-2.5 text-sm sm:gap-3">
+                  <label className="flex min-w-0 flex-col gap-1 text-slate-300">
+                    <span className="text-xs text-slate-400">Humains</span>
                     <select
-                      value={humans[idx].color}
-                      onChange={(e) => updateHumanColor(idx, Number(e.target.value))}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100"
+                      value={humCount}
+                      onChange={(e) => setHumCount(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
                     >
-                      {COLOR_OPTS.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
+                      {[1, 2, 3, 4].map((n) => (
+                        <option key={n} value={n}>
+                          {n} humain{n > 1 ? 's' : ''}
                         </option>
                       ))}
                     </select>
+                  </label>
+
+                  <label className="flex min-w-0 flex-col gap-1 text-slate-300">
+                    <span className="text-xs text-slate-400">Adversaires IA</span>
+                    <select
+                      value={aiCount}
+                      onChange={(e) => setAiCount(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                    >
+                      {[0, 1, 2, 3].map((n) => (
+                        <option key={n} value={n}>
+                          {n} IA
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {Array.from({ length: humCount }).map((_, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={14}
+                        value={humans[idx].name}
+                        onChange={(e) => updateHumanName(idx, e.target.value)}
+                        placeholder={`Joueur ${idx + 1}`}
+                        className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
+                      />
+                      <select
+                        value={humans[idx].color}
+                        onChange={(e) => updateHumanColor(idx, Number(e.target.value))}
+                        className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100"
+                      >
+                        {COLOR_OPTS.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+
+                {aiCount > 0 && (
+                  <label className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-sm text-slate-300">
+                    <span className="text-xs text-slate-400">Style des IA</span>
+                    <select
+                      value={aiProfile}
+                      onChange={(e) =>
+                        setAiProfile(
+                          e.target.value as 'mixed' | 'aggressive' | 'financial' | 'tactical'
+                        )
+                      }
+                      className="min-w-0 max-w-full flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 sm:flex-initial"
+                    >
+                      <option value="mixed">Mixte (Victor, Sophia, Arthur)</option>
+                      <option value="aggressive">Agressif (Victor)</option>
+                      <option value="financial">Financier (Sophia)</option>
+                      <option value="tactical">Tactique (Arthur)</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              {/* Right Column: Rules, Launch CTA & PWA Install */}
+              <div className="space-y-3.5 sm:space-y-4">
+                <div className="rounded-xl border border-slate-700/80 bg-[#0e1b24]/95 p-3.5 shadow-xl sm:p-4">
+                  <h2 className="mb-3 border-b border-slate-800 pb-2 text-xs font-bold tracking-wider text-amber-300 uppercase">
+                    Plateau &amp; Règles
+                  </h2>
+
+                  <div className="space-y-2.5 text-sm">
+                    <label className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                      <span className="text-xs text-slate-400">Capital initial</span>
+                      <select
+                        value={startMoney}
+                        onChange={(e) => setStartMoney(Number(e.target.value))}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                      >
+                        <option value={12000}>12 000 € (3–4 joueurs)</option>
+                        <option value={25000}>25 000 € (2 joueurs)</option>
+                      </select>
+                    </label>
+
+                    <label className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                      <span className="text-xs text-slate-400">Caméra initiale</span>
+                      <select
+                        value={startCam}
+                        onChange={(e) => setStartCam(e.target.value as CamMode)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
+                      >
+                        <option value="orbit">Orbite (auto-suivi)</option>
+                        <option value="top">Zénithale</option>
+                        <option value="fp">Suivi rapproché</option>
+                      </select>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2 text-slate-300">
+                      <span className="text-xs text-slate-400">Mode Débug (Inspecteur 3D)</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={debugEnabled}
+                        onClick={() => setDebugEnabled((v) => !v)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                          debugEnabled
+                            ? 'border-amber-400 bg-amber-400'
+                            : 'border-slate-600 bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 rounded-full bg-slate-950 transition-transform ${
+                            debugEnabled ? 'translate-x-5 bg-slate-950' : 'translate-x-1 bg-slate-300'
+                          }`}
+                        />
+                      </button>
+                    </label>
                   </div>
-                ))}
-              </div>
+                </div>
 
-              {aiCount > 0 && (
-                <label className="mt-3 flex items-center justify-between gap-3 border-t border-slate-800 pt-3 text-sm text-slate-300">
-                  <span className="text-xs text-slate-400">Style des IA</span>
-                  <select
-                    value={aiProfile}
-                    onChange={(e) =>
-                      setAiProfile(
-                        e.target.value as 'mixed' | 'aggressive' | 'financial' | 'tactical'
-                      )
-                    }
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100"
-                  >
-                    <option value="mixed">Mixte (Victor, Sophia, Arthur)</option>
-                    <option value="aggressive">Agressif (Victor)</option>
-                    <option value="financial">Financier (Sophia)</option>
-                    <option value="tactical">Tactique (Arthur)</option>
-                  </select>
-                </label>
-              )}
-            </div>
+                {menuError && (
+                  <div className="rounded-lg border border-rose-500/50 bg-rose-950/80 px-3 py-2 text-center text-xs font-medium text-rose-200">
+                    {menuError}
+                  </div>
+                )}
 
-            {/* Rules & Board Setup Card */}
-            <div className="rounded-xl border border-slate-700/80 bg-[#0e1b24]/95 p-4 shadow-xl">
-              <h2 className="mb-3 border-b border-slate-800 pb-2 text-xs font-bold tracking-wider text-amber-300 uppercase">
-                Plateau &amp; Règles
-              </h2>
+                <button
+                  type="button"
+                  onClick={startGame}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-6 py-3.5 text-base font-extrabold tracking-wide text-slate-950 shadow-lg transition-transform hover:brightness-105 active:scale-[0.99]"
+                >
+                  <span>Commencer la partie</span>
+                  <kbd className="hidden rounded bg-slate-950/15 px-1.5 py-0.5 text-[11px] font-bold text-slate-950 sm:inline-block">
+                    Entrée
+                  </kbd>
+                </button>
 
-              <div className="space-y-2.5 text-sm">
-                <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span className="text-xs text-slate-400">Capital initial</span>
-                  <select
-                    value={startMoney}
-                    onChange={(e) => setStartMoney(Number(e.target.value))}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                  >
-                    <option value={12000}>12 000 € (3–4 joueurs)</option>
-                    <option value={25000}>25 000 € (2 joueurs)</option>
-                  </select>
-                </label>
-
-                <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span className="text-xs text-slate-400">Caméra initiale</span>
-                  <select
-                    value={startCam}
-                    onChange={(e) => setStartCam(e.target.value as CamMode)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                  >
-                    <option value="orbit">Orbite (auto-suivi)</option>
-                    <option value="top">Zénithale</option>
-                    <option value="fp">Suivi rapproché</option>
-                  </select>
-                </label>
-
-                <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span className="text-xs text-slate-400">Mode Débug (Inspecteur 3D)</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={debugEnabled}
-                    onClick={() => setDebugEnabled((v) => !v)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-                      debugEnabled
-                        ? 'border-amber-400 bg-amber-400'
-                        : 'border-slate-600 bg-slate-800'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-slate-950 transition-transform ${
-                        debugEnabled ? 'translate-x-5 bg-slate-950' : 'translate-x-1 bg-slate-300'
-                      }`}
-                    />
-                  </button>
-                </label>
+                <PWAInstallButton />
               </div>
             </div>
-
-            {menuError && (
-              <div className="rounded-lg border border-rose-500/50 bg-rose-950/80 px-3 py-2 text-center text-xs font-medium text-rose-200">
-                {menuError}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={startGame}
-              className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-6 py-3.5 text-base font-extrabold tracking-wide text-slate-950 shadow-lg transition-transform hover:brightness-105 active:scale-[0.99]"
-            >
-              Commencer la partie
-            </button>
-
-            <PWAInstallButton />
           </div>
         </div>
       )}
@@ -885,7 +1028,7 @@ export default function App() {
                 </p>
               </div>
               <div className="action-dock-actions mt-3 flex flex-wrap gap-2">
-                {snap.panel.buttons.map((btn) => {
+                {snap.panel.buttons.map((btn, idx) => {
                   const styleMap = {
                     blue: 'bg-sky-500 text-slate-950 hover:bg-sky-400',
                     green: 'bg-emerald-500 text-slate-950 hover:bg-emerald-400',
@@ -894,15 +1037,34 @@ export default function App() {
                     violet: 'bg-violet-500 text-white hover:bg-violet-400',
                     neutral: 'bg-slate-700 text-slate-100 hover:bg-slate-600',
                   };
+                  const isSecondary =
+                    btn.id === 'pass' ||
+                    btn.id === 'bid_pass' ||
+                    btn.id === 'ref_bb' ||
+                    btn.id === 'cancel_slot' ||
+                    btn.id === 'mairie_continue';
+                  const shortcutHint =
+                    snap.panel!.buttons.length === 1
+                      ? 'Entrée'
+                      : isSecondary
+                        ? 'Échap'
+                        : idx < 9
+                          ? String(idx + 1)
+                          : null;
                   return (
                     <button
                       key={btn.id}
                       type="button"
                       disabled={btn.disabled}
                       onClick={btn.onClick}
-                      className={`action-dock-btn rounded-lg px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${styleMap[btn.variant]}`}
+                      className={`action-dock-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${styleMap[btn.variant]}`}
                     >
-                      {btn.label}
+                      <span>{btn.label}</span>
+                      {shortcutHint && !btn.disabled && (
+                        <kbd className="hidden rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-bold opacity-85 sm:inline-block">
+                          {shortcutHint}
+                        </kbd>
+                      )}
                     </button>
                   );
                 })}
@@ -974,7 +1136,7 @@ export default function App() {
                   animateRent
                 />
                 <div className="mt-2 text-center text-[11px] font-medium text-slate-200/90">
-                  Touchez la carte pour continuer
+                  Touchez la carte <span className="hidden sm:inline">(ou Entrée)</span> pour continuer
                 </div>
               </div>
             </div>
@@ -1103,16 +1265,23 @@ export default function App() {
                 </p>
 
                 <div className="mt-4 space-y-2">
-                  {snap.debtChoice.options.map((opt) => (
+                  {snap.debtChoice.options.map((opt, idx) => (
                     <button
                       key={opt.hotel.id}
                       type="button"
                       onClick={() => engineRef.current?.chooseDebtProperty(opt.hotel.id)}
                       className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-left transition-colors hover:border-amber-400 hover:bg-slate-800"
                     >
-                      <div>
-                        <div className="text-sm font-bold text-white">{opt.hotel.name}</div>
-                        <div className="text-xs text-slate-400">{opt.stageLabel}</div>
+                      <div className="flex items-center gap-2.5">
+                        {idx < 9 && (
+                          <kbd className="hidden rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-bold text-slate-300 sm:inline-block">
+                            {idx + 1}
+                          </kbd>
+                        )}
+                        <div>
+                          <div className="text-sm font-bold text-white">{opt.hotel.name}</div>
+                          <div className="text-xs text-slate-400">{opt.stageLabel}</div>
+                        </div>
                       </div>
                       <div className="text-right">
                         <div className="font-mono-num text-xs font-bold text-amber-300">
@@ -1151,9 +1320,12 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.closeDebtSummary()}
-                  className="mt-4 w-full rounded-xl bg-amber-400 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300"
+                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300"
                 >
-                  Continuer la partie
+                  <span>Continuer la partie</span>
+                  <kbd className="hidden rounded bg-slate-950/15 px-1.5 py-0.5 text-[11px] font-bold text-slate-950 sm:inline-block">
+                    Entrée
+                  </kbd>
                 </button>
               </div>
             </div>

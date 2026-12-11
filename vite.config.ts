@@ -52,7 +52,7 @@ export default defineConfig(({command}) => {
           name: 'HÔTEL — Jeu de Plateau 3D',
           short_name: 'HÔTEL 3D',
           description:
-            'Adaptation numérique 3D en cel-shading du jeu de société classique Hôtel des années 90.',
+            'Adaptation numérique 3D du jeu de société classique Hôtel des années 90.',
           theme_color: '#0a141d',
           background_color: '#0d1821',
           display: 'standalone',
@@ -87,6 +87,7 @@ export default defineConfig(({command}) => {
           cleanupOutdatedCaches: true,
           globPatterns: [
             '**/*.{js,css,html,ico,woff,woff2}',
+            'assets/aistudio/logo_b5f7b302.png',
             'assets/aistudio/plateau_6ef39921.png',
           ],
           runtimeCaching: [

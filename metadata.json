@@ -1,6 +1,6 @@
 {
   "name": "HÔTEL — Jeu de Plateau 3D",
-  "description": "Adaptation numérique 3D en cel-shading du jeu de société classique Hôtel des années 90.",
+  "description": "Adaptation numérique 3D du jeu de société classique Hôtel des années 90.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
