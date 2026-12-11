@@ -22,15 +22,14 @@ import {
 import { HotelLogo } from './components/HotelLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
 import { CarBadge, TitleDeedCard } from './components/TitleDeedCard';
-import { AudioEngine } from './game/audio';
 import { COLOR_OPTS, H, HOTELS, maxStage, rentUnit, stageName } from './game/constants';
 import { CamMode } from './game/engine3d';
 import { AIProfile, GameEngine, GameSnapshot, PlayerSpec } from './game/gameEngine';
 
-const INTRO_GIF = `${import.meta.env.BASE_URL}assets/aistudio/Intro_f117eb57.gif`;
+const INTRO_VIDEO = `${import.meta.env.BASE_URL}assets/aistudio/VID_20261209_223000_1_8fa5bc0d.mp4`;
 const DEFAULT_BOARD_PNG = `${import.meta.env.BASE_URL}assets/aistudio/plateau_6ef39921.png`;
 
-type ScreenPhase = 'menu' | 'intro' | 'playing';
+type ScreenPhase = 'intro' | 'menu' | 'playing';
 
 interface HumanDraft {
   name: string;
@@ -48,8 +47,11 @@ const BILLS = [
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  const [phase, setPhase] = useState<ScreenPhase>('menu');
+  const [phase, setPhase] = useState<ScreenPhase>('intro');
+  const [introMuted, setIntroMuted] = useState(false);
+  const [introNeedsTap, setIntroNeedsTap] = useState(false);
   const [humCount, setHumCount] = useState(1);
   const [aiCount, setAiCount] = useState(2);
   const [aiProfile, setAiProfile] = useState<'mixed' | 'aggressive' | 'financial' | 'tactical'>('mixed');
@@ -75,24 +77,72 @@ export default function App() {
   const [camMenuOpen, setCamMenuOpen] = useState(true);
   const [winnerMinimized, setWinnerMinimized] = useState(false);
 
-  const introAudioRef = useRef<AudioEngine | null>(null);
-  const introTimerRef = useRef<number | null>(null);
-  const pendingStartRef = useRef<{
-    specs: PlayerSpec[];
-    money: number;
-    cam: CamMode;
-    boardUrl: string;
-  } | null>(null);
-
   useEffect(() => {
     return () => {
-      if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
-      introAudioRef.current?.stopIntro();
-      introAudioRef.current = null;
       engineRef.current?.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (phase !== 'intro') return;
+    const video = introVideoRef.current;
+    if (!video) return;
+
+    let cancelled = false;
+    const startPlayback = async () => {
+      video.currentTime = 0;
+      video.muted = false;
+      video.volume = 1;
+      try {
+        await video.play();
+        if (!cancelled) {
+          setIntroMuted(false);
+          setIntroNeedsTap(false);
+        }
+      } catch {
+        if (cancelled) return;
+        video.muted = true;
+        setIntroMuted(true);
+        try {
+          await video.play();
+          if (!cancelled) {
+            setIntroNeedsTap(false);
+          }
+        } catch {
+          if (!cancelled) {
+            setIntroNeedsTap(true);
+          }
+        }
+      }
+    };
+
+    void startPlayback();
+
+    return () => {
+      cancelled = true;
+      video.pause();
+    };
+  }, [phase]);
+
+  const finishIntro = () => {
+    if (introVideoRef.current) {
+      introVideoRef.current.pause();
+    }
+    setPhase('menu');
+  };
+
+  const enableIntroSound = () => {
+    const video = introVideoRef.current;
+    if (!video) return;
+    video.muted = false;
+    video.volume = 1;
+    setIntroMuted(false);
+    setIntroNeedsTap(false);
+    void video.play().catch(() => {
+      // Ignore if playback remains blocked
+    });
+  };
 
   const updateHumanName = (idx: number, name: string) => {
     setHumans((prev) => prev.map((h, i) => (i === idx ? { ...h, name } : h)));
@@ -110,30 +160,12 @@ export default function App() {
     });
   };
 
-  const launchGame = () => {
-    if (introTimerRef.current) {
-      window.clearTimeout(introTimerRef.current);
-      introTimerRef.current = null;
-    }
-    introAudioRef.current?.stopIntro();
-    introAudioRef.current = null;
-    const cfg = pendingStartRef.current;
-    if (!cfg || !canvasRef.current) return;
-    setPhase('playing');
-    setWinnerMinimized(false);
-    engineRef.current?.dispose();
-    const engine = new GameEngine(canvasRef.current, (nextSnap) => {
-      setSnap(nextSnap);
-    });
-    engineRef.current = engine;
-    engine.start(cfg.specs, cfg.money, cfg.cam, cfg.boardUrl);
-  };
-
-  const startWithIntro = () => {
+  const startGame = () => {
     if (humCount + aiCount < 2 || humCount + aiCount > 4) {
       setMenuError('La partie requiert entre 2 et 4 joueurs au total.');
       return;
     }
+    if (!canvasRef.current) return;
     setMenuError(null);
 
     const usedColors: number[] = [];
@@ -163,23 +195,14 @@ export default function App() {
       });
     }
 
-    pendingStartRef.current = {
-      specs,
-      money: startMoney,
-      cam: startCam,
-      boardUrl: DEFAULT_BOARD_PNG,
-    };
-
-    introAudioRef.current?.stopIntro();
-    const audio = new AudioEngine();
-    audio.init();
-    audio.introJingle();
-    introAudioRef.current = audio;
-
-    setPhase('intro');
-    introTimerRef.current = window.setTimeout(() => {
-      launchGame();
-    }, 6200);
+    setPhase('playing');
+    setWinnerMinimized(false);
+    engineRef.current?.dispose();
+    const engine = new GameEngine(canvasRef.current, (nextSnap) => {
+      setSnap(nextSnap);
+    });
+    engineRef.current = engine;
+    engine.start(specs, startMoney, startCam, DEFAULT_BOARD_PNG);
   };
 
   const toggleDrawer = (open?: boolean) => {
@@ -189,12 +212,6 @@ export default function App() {
   };
 
   const quitToMenu = () => {
-    if (introTimerRef.current) {
-      window.clearTimeout(introTimerRef.current);
-      introTimerRef.current = null;
-    }
-    introAudioRef.current?.stopIntro();
-    introAudioRef.current = null;
     engineRef.current?.dispose();
     engineRef.current = null;
     setQuitConfirmOpen(false);
@@ -219,23 +236,61 @@ export default function App() {
         className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
       />
 
-      {/* INTRO GIF OVERLAY */}
+      {/* INTRO VIDEO OVERLAY (BEFORE MENU) */}
       {phase === 'intro' && (
         <div
-          onClick={launchGame}
-          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-[#04070c]"
+          onClick={() => {
+            if (introNeedsTap || introMuted) {
+              enableIntroSound();
+            } else {
+              finishIntro();
+            }
+          }}
+          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black"
         >
-          <img
-            src={INTRO_GIF}
-            alt="Hôtel Intro"
-            referrerPolicy="no-referrer"
+          <video
+            ref={introVideoRef}
+            src={INTRO_VIDEO}
+            playsInline
+            preload="auto"
+            onEnded={finishIntro}
+            onError={finishIntro}
             className="h-full w-full object-contain"
           />
+
+          {introNeedsTap && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                enableIntroSound();
+              }}
+              className="fixed flex items-center gap-2 rounded-xl border border-amber-300/60 bg-slate-950/90 px-5 py-3 text-sm font-bold text-amber-200 shadow-2xl transition-colors hover:bg-slate-900"
+            >
+              <Volume2 className="h-5 w-5 text-amber-300" />
+              <span>Lancer l&apos;introduction avec le son</span>
+            </button>
+          )}
+
+          {!introNeedsTap && introMuted && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                enableIntroSound();
+              }}
+              className="fixed bottom-5 left-5 flex items-center gap-2 rounded-lg border border-sky-400/50 bg-slate-950/90 px-4 py-2 text-sm font-semibold text-sky-200 shadow-lg transition-colors hover:bg-slate-900"
+            >
+              <Volume2 className="h-4 w-4 text-sky-300" />
+              <span>Activer la musique</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              launchGame();
+              finishIntro();
             }}
             className="fixed right-5 bottom-5 rounded-lg border border-amber-300/40 bg-slate-950/90 px-4 py-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-slate-900"
           >
@@ -422,7 +477,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={startWithIntro}
+              onClick={startGame}
               className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-6 py-3.5 text-base font-extrabold tracking-wide text-slate-950 shadow-lg transition-transform hover:brightness-105 active:scale-[0.99]"
             >
               Commencer la partie

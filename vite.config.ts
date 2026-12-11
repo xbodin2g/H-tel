@@ -87,10 +87,24 @@ export default defineConfig(({command}) => {
           cleanupOutdatedCaches: true,
           globPatterns: [
             '**/*.{js,css,html,ico,woff,woff2}',
-            'assets/aistudio/Intro_f117eb57.gif',
             'assets/aistudio/plateau_6ef39921.png',
           ],
           runtimeCaching: [
+            {
+              urlPattern: /\.mp4$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'intro-video-cache',
+                rangeRequests: true,
+                expiration: {
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
