@@ -5,9 +5,36 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+function normalizeBasePath(raw?: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed === '/') {
+    return '/';
+  }
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
+function resolveBasePath(command: 'build' | 'serve'): string {
+  if (command === 'serve') {
+    return '/';
+  }
+  if (process.env.VITE_BASE_PATH) {
+    return normalizeBasePath(process.env.VITE_BASE_PATH);
+  }
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const repo = process.env.GITHUB_REPOSITORY?.split('/')[1];
+    if (repo && !repo.endsWith('.github.io')) {
+      return normalizeBasePath(repo);
+    }
+  }
+  return '/';
+}
+
+export default defineConfig(({command}) => {
+  const basePath = resolveBasePath(command);
+
   return {
-    base: './',
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
@@ -21,7 +48,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: './',
+          id: basePath,
           name: 'HÔTEL — Jeu de Plateau 3D',
           short_name: 'HÔTEL 3D',
           description:
@@ -30,25 +57,25 @@ export default defineConfig(() => {
           background_color: '#0d1821',
           display: 'standalone',
           orientation: 'any',
-          start_url: './',
-          scope: './',
+          start_url: basePath,
+          scope: basePath,
           lang: 'fr',
           categories: ['games', 'entertainment'],
           icons: [
             {
-              src: 'pwa-192x192.png',
+              src: `${basePath}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'pwa-512x512.png',
+              src: `${basePath}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'pwa-maskable-512x512.png',
+              src: `${basePath}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -57,10 +84,9 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+          cleanupOutdatedCaches: true,
           globPatterns: [
-            '**/*.{js,css,html,ico,svg,woff,woff2}',
-            'pwa-*.png',
-            'apple-touch-icon.png',
+            '**/*.{js,css,html,ico,woff,woff2}',
             'assets/aistudio/Intro_f117eb57.gif',
             'assets/aistudio/plateau_6ef39921.png',
           ],
